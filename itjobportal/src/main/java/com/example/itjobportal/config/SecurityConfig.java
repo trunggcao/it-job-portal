@@ -40,7 +40,7 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.PUT, "/jobs/*", "/companies/*").hasRole("EMPLOYER")
                         .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/jobs/*", "/companies/*").hasRole("EMPLOYER")
                         .requestMatchers( "/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/webhooks/**").permitAll()
+                        .requestMatchers("/webhooks/**", "/ws/**", "/ws-native/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer((oauth2) -> oauth2

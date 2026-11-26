@@ -1,0 +1,193 @@
+package com.example.itjobportal.service;
+
+import com.example.itjobportal.dto.NotificationDTO;
+import com.example.itjobportal.entity.CompanyVerification;
+import com.example.itjobportal.entity.Notification;
+import com.example.itjobportal.entity.Resume;
+import com.example.itjobportal.entity.User;
+import com.example.itjobportal.enums.NotificationType;
+import com.example.itjobportal.repository.NotificationRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class NotificationService {
+
+    public static final String USER_NOTIFICATION_DESTINATION = "/queue/notifications";
+
+    private final NotificationRepository notificationRepository;
+    private final SimpMessagingTemplate messagingTemplate;
+    private final UserService userService;
+
+    private NotificationDTO toDTO(Notification notification) {
+        return NotificationDTO.builder()
+                .id(notification.getId())
+                .recipientId(notification.getRecipient().getId())
+                .type(notification.getType().name())
+                .title(notification.getTitle())
+                .message(notification.getMessage())
+                .referenceId(notification.getReferenceId())
+                .referenceType(notification.getReferenceType())
+                .isRead(notification.isRead())
+                .createdAt(notification.getCreatedAt())
+                .build();
+    }
+
+    public NotificationDTO createAndSendNotification(
+            User recipient,
+            NotificationType type,
+            String title,
+            String message,
+            Long referenceId,
+            String referenceType) {
+
+        if (recipient == null || recipient.getId() == null) {
+            log.warn("Skip sending notification {} because recipient is missing", type);
+            return null;
+        }
+
+        Notification notification = Notification.builder()
+                .recipient(recipient)
+                .type(type)
+                .title(title)
+                .message(message)
+                .referenceId(referenceId)
+                .referenceType(referenceType)
+                .isRead(false)
+                .build();
+
+        Notification saved = notificationRepository.save(notification);
+        NotificationDTO dto = toDTO(saved);
+
+        String recipientEmail = recipient.getEmail();
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatchWebSocketNotification(recipientEmail, dto);
+                }
+            });
+        } else {
+            dispatchWebSocketNotification(recipientEmail, dto);
+        }
+
+        return dto;
+    }
+
+    private void dispatchWebSocketNotification(String recipientEmail, NotificationDTO dto) {
+        if (recipientEmail == null || recipientEmail.isBlank()) {
+            log.warn("Skip WebSocket push for notification {} because recipient email is blank", dto.getId());
+            return;
+        }
+        try {
+            messagingTemplate.convertAndSendToUser(recipientEmail, USER_NOTIFICATION_DESTINATION, dto);
+        } catch (Exception e) {
+            log.warn("Failed to push WebSocket notification {} to {}: {}", dto.getId(), recipientEmail, e.getMessage());
+        }
+    }
+
+    public void notifyEmployerOnJobApplication(Resume resume) {
+        if (resume == null || resume.getJob() == null || resume.getJob().getCompany() == null) {
+            log.warn("Skip job application notification because job/company data is incomplete");
+            return;
+        }
+        User employer = resume.getJob().getCompany().getEmployer();
+        String candidateName = (resume.getUser() != null && resume.getUser().getFullName() != null)
+                ? resume.getUser().getFullName()
+                : resume.getEmail();
+        String jobName = resume.getJob().getName();
+        String companyName = resume.getJob().getCompany().getCompanyName();
+
+        String title = "Ứng viên mới ứng tuyển";
+        String message = String.format(
+                "Ứng viên %s vừa ứng tuyển vào vị trí %s tại %s.",
+                candidateName, jobName, companyName
+        );
+
+        createAndSendNotification(
+                employer,
+                NotificationType.JOB_APPLICATION,
+                title,
+                message,
+                resume.getId(),
+                "RESUME"
+        );
+    }
+
+    public void notifyEmployerOnVerificationResult(CompanyVerification verification, boolean approved) {
+        if (verification == null || verification.getCompany() == null) {
+            log.warn("Skip verification notification because company data is incomplete");
+            return;
+        }
+        User employer = verification.getCompany().getEmployer();
+        String companyName = verification.getCompany().getCompanyName();
+
+        NotificationType type = approved
+                ? NotificationType.COMPANY_VERIFICATION_APPROVED
+                : NotificationType.COMPANY_VERIFICATION_REJECTED;
+
+        String title = approved
+                ? "Xác thực công ty được chấp nhận"
+                : "Xác thực công ty bị từ chối";
+
+        String message;
+        if (approved) {
+            message = String.format("Yêu cầu xác thực công ty %s đã được quản trị viên chấp nhận.", companyName);
+        } else if (verification.getRejectReason() != null && !verification.getRejectReason().isBlank()) {
+            message = String.format(
+                    "Yêu cầu xác thực công ty %s đã bị từ chối. Lý do: %s",
+                    companyName, verification.getRejectReason()
+            );
+        } else {
+            message = String.format("Yêu cầu xác thực công ty %s đã bị từ chối.", companyName);
+        }
+
+        createAndSendNotification(
+                employer,
+                type,
+                title,
+                message,
+                verification.getId(),
+                "COMPANY_VERIFICATION"
+        );
+    }
+
+    public List<NotificationDTO> getMyNotifications() {
+        User currentUser = userService.getCurrentUser();
+        return notificationRepository.findByRecipientIdOrderByCreatedAtDesc(currentUser.getId())
+                .stream()
+                .map(this::toDTO)
+                .toList();
+    }
+
+    public long getUnreadCount() {
+        User currentUser = userService.getCurrentUser();
+        return notificationRepository.countByRecipientIdAndIsReadFalse(currentUser.getId());
+    }
+
+    public NotificationDTO markAsRead(Long notificationId) {
+        User currentUser = userService.getCurrentUser();
+        Notification notification = notificationRepository.findByIdAndRecipientId(notificationId, currentUser.getId())
+                .orElseThrow(() -> new RuntimeException("Notification is not found"));
+        if (!notification.isRead()) {
+            notification.setRead(true);
+            notification = notificationRepository.save(notification);
+        }
+        return toDTO(notification);
+    }
+
+    @Transactional
+    public int markAllAsRead() {
+        User currentUser = userService.getCurrentUser();
+        return notificationRepository.markAllAsReadByRecipientId(currentUser.getId());
+    }
+}

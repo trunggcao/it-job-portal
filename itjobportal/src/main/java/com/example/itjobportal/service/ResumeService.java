@@ -20,6 +20,7 @@ public class ResumeService {
     private final JobService jobService;
     private final UserService userService;
     private final EmailService emailService;
+    private final NotificationService notificationService;
 
     private Resume toEntity(ResumeDTO resumeDTO, User user, Job job){
         return Resume.builder()
@@ -61,6 +62,7 @@ public class ResumeService {
 
         Resume savedResume = resumeRepository.save(resume);
         sendApplicationSuccessEmail(currentUser,job, savedResume.getId());
+        notificationService.notifyEmployerOnJobApplication(savedResume);
         return toDTO(savedResume);
     }
 

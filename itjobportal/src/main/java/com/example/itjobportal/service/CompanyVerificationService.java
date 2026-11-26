@@ -19,6 +19,7 @@ public class CompanyVerificationService {
 
     private final CompanyVerificationRepository companyVerificationRepository;
     private final CompanyRepository companyRepository;
+    private final NotificationService notificationService;
 
     public CompanyVerification toEntiy(CompanyVerificationDTO companyVerificationDTO ,Company company){
 
@@ -90,6 +91,7 @@ public class CompanyVerificationService {
 
         companyVerification.setStatus(Estatus.APPROVED);
         companyVerification = companyVerificationRepository.save(companyVerification);
+        notificationService.notifyEmployerOnVerificationResult(companyVerification, true);
         return toDTO(companyVerification);
     }
 
@@ -106,6 +108,7 @@ public class CompanyVerificationService {
         companyVerification.setStatus(Estatus.REJECTED);
         companyVerification.setRejectReason(rejectReason);
         companyVerification = companyVerificationRepository.save(companyVerification);
+        notificationService.notifyEmployerOnVerificationResult(companyVerification, false);
         return toDTO(companyVerification);
     }
 
