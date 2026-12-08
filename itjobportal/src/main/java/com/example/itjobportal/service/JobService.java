@@ -1,6 +1,7 @@
 package com.example.itjobportal.service;
 
 import com.example.itjobportal.dto.JobDTO;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.SkillDTO;
 import com.example.itjobportal.entity.Company;
 import com.example.itjobportal.entity.Job;
@@ -13,6 +14,10 @@ import com.example.itjobportal.repository.CompanyRepository;
 import com.example.itjobportal.repository.JobRepository;
 import com.example.itjobportal.repository.SkilllRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -131,11 +136,11 @@ public class JobService {
         return toDTO(updateJob);
     }
 
-    public List<JobDTO> getAllJob() {
-        List<Job> jobs = jobRepository.findAll();
-        return jobs.stream()
-                .map(this::toDTO)
-                .toList();
+    @Transactional(readOnly = true)
+    public PageResponse<JobDTO> getAllJob(int page, int size) {
+        Pageable pageable = buildPageable(page, size);
+        Page<Job> jobPage = jobRepository.findAllJobs(pageable);
+        return PageResponse.from(jobPage.map(this::toDTO));
     }
 
     @Transactional
@@ -154,18 +159,26 @@ public class JobService {
                 .toList();
     }
 
-   
     @Transactional(readOnly = true)
-    public List<JobDTO> searchJobs(String name, String location, String level, String typeJob) {
+    public PageResponse<JobDTO> searchJobs(String name, String location, String level, String typeJob, int page, int size) {
+        Pageable pageable = buildPageable(page, size);
         String normalizedName = normalizeFilter(name);
         String normalizedLocation = normalizeFilter(location);
         EJobLevel jobLevel = parseEnum(EJobLevel.class, level, "level");
         ETypeJob jobType = parseEnum(ETypeJob.class, typeJob, "typeJob");
 
-        List<Job> jobs = jobRepository.searchJobs(normalizedName, normalizedLocation, jobLevel, jobType);
-        return jobs.stream()
-                .map(this::toDTO)
-                .toList();
+        Page<Job> jobPage = jobRepository.searchJobs(normalizedName, normalizedLocation, jobLevel, jobType, pageable);
+        return PageResponse.from(jobPage.map(this::toDTO));
+    }
+
+    private Pageable buildPageable(int page, int size) {
+        if (page < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page index must not be less than 0");
+        }
+        if (size < 1 || size > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page size must be between 1 and 100");
+        }
+        return PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     }
 
     private String normalizeFilter(String value) {

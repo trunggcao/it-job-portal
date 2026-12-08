@@ -1,6 +1,7 @@
 package com.example.itjobportal.controller;
 
 import com.example.itjobportal.dto.JobDTO;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.service.JobService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -23,8 +24,10 @@ public class JobController {
     }
 
     @GetMapping
-    public ResponseEntity<List<JobDTO>> getAllJob(){
-        List<JobDTO> jobs = jobService.getAllJob(); 
+    public ResponseEntity<PageResponse<JobDTO>> getAllJob(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        PageResponse<JobDTO> jobs = jobService.getAllJob(page, size);
         return ResponseEntity.status(HttpStatus.OK).body(jobs);
     }
 
@@ -47,14 +50,16 @@ public class JobController {
     }
 
     @GetMapping("/search")
-    public ResponseEntity<List<JobDTO>> searchJobs(
+    public ResponseEntity<PageResponse<JobDTO>> searchJobs(
             @RequestParam(required = false) String name,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String location,
             @RequestParam(required = false) String level,
-            @RequestParam(required = false) String typeJob) {
+            @RequestParam(required = false) String typeJob,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
         String searchName = (name != null && !name.isBlank()) ? name : keyword;
-        List<JobDTO> jobs = jobService.searchJobs(searchName, location, level, typeJob);
+        PageResponse<JobDTO> jobs = jobService.searchJobs(searchName, location, level, typeJob, page, size);
         return ResponseEntity.status(HttpStatus.OK).body(jobs);
     }
 
