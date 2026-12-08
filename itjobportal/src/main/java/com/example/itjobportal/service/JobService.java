@@ -13,9 +13,11 @@ import com.example.itjobportal.repository.CompanyRepository;
 import com.example.itjobportal.repository.JobRepository;
 import com.example.itjobportal.repository.SkilllRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Collections;
 import java.util.List;
@@ -150,6 +152,38 @@ public class JobService {
         return jobs.stream()
                 .map(this::toDTO)
                 .toList();
+    }
+
+   
+    @Transactional(readOnly = true)
+    public List<JobDTO> searchJobs(String name, String location, String level, String typeJob) {
+        String normalizedName = normalizeFilter(name);
+        String normalizedLocation = normalizeFilter(location);
+        EJobLevel jobLevel = parseEnum(EJobLevel.class, level, "level");
+        ETypeJob jobType = parseEnum(ETypeJob.class, typeJob, "typeJob");
+
+        List<Job> jobs = jobRepository.searchJobs(normalizedName, normalizedLocation, jobLevel, jobType);
+        return jobs.stream()
+                .map(this::toDTO)
+                .toList();
+    }
+
+    private String normalizeFilter(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
+    private <T extends Enum<T>> T parseEnum(Class<T> enumClass, String value, String fieldName) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Enum.valueOf(enumClass, value.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid " + fieldName + ": " + value
+            );
+        }
     }
 
     public Job findById(Long id) {

@@ -47,8 +47,14 @@ public class JobController {
     }
 
     @GetMapping("/search")
-    public ResponseEntity<List<JobDTO>> findByName(@RequestParam String keyword){
-        List<JobDTO> jobs = jobService.findByName(keyword);
+    public ResponseEntity<List<JobDTO>> searchJobs(
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String location,
+            @RequestParam(required = false) String level,
+            @RequestParam(required = false) String typeJob) {
+        String searchName = (name != null && !name.isBlank()) ? name : keyword;
+        List<JobDTO> jobs = jobService.searchJobs(searchName, location, level, typeJob);
         return ResponseEntity.status(HttpStatus.OK).body(jobs);
     }
 
