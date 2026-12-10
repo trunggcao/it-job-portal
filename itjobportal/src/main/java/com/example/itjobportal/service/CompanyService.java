@@ -3,7 +3,7 @@ package com.example.itjobportal.service;
 
 import com.example.itjobportal.dto.CompanyDTO;
 import com.example.itjobportal.dto.CompanyVerificationDTO;
-import com.example.itjobportal.dto.SkillDTO;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.entity.Company;
 import com.example.itjobportal.entity.CompanyVerification;
 import com.example.itjobportal.entity.User;
@@ -11,10 +11,12 @@ import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.repository.CompanyRepository;
 import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -92,11 +94,11 @@ public class CompanyService {
         return toDTO(newCompany);
     }
 
-    public List<CompanyDTO> getAllCompanies(){
-        List<Company> companies = companyRepository.findAll();
-        return companies.stream()
-                .map(this::toDTO)
-                .collect(Collectors.toList());
+    @Transactional(readOnly = true)
+    public PageResponse<CompanyDTO> getAllCompanies(int page, int size) {
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        Page<Company> companies = companyRepository.findAll(pageable);
+        return PageResponse.from(companies.map(this::toDTO));
     }
 
     public CompanyDTO getCompanyById(Long companyId){
@@ -124,13 +126,12 @@ public class CompanyService {
         companyRepository.delete(company);
     }
 
-    public List<CompanyDTO> findCompanyByNameIgnoreCase(String keyword){
-        List<Company> companies =
-                companyRepository.findByCompanyNameContainingIgnoreCase(keyword);
-
-        return companies.stream()
-                .map(this::toDTO)
-                .toList();
+    @Transactional(readOnly = true)
+    public PageResponse<CompanyDTO> findCompanyByNameIgnoreCase(String keyword, int page, int size) {
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        String normalizedKeyword = (keyword == null || keyword.isBlank()) ? null : keyword.trim();
+        Page<Company> companies = companyRepository.searchByCompanyName(normalizedKeyword, pageable);
+        return PageResponse.from(companies.map(this::toDTO));
     }
 
 

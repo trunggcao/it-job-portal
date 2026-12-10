@@ -1,9 +1,9 @@
 package com.example.itjobportal.controller;
 
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.PaymentTransactionResponseDTO;
 import com.example.itjobportal.dto.UpdateActiveRequest;
 import com.example.itjobportal.entity.PaymentPackage;
-import com.example.itjobportal.entity.PaymentTransaction;
 import com.example.itjobportal.service.PaymentPackageService;
 import com.example.itjobportal.service.PaymentTransactionService;
 import lombok.RequiredArgsConstructor;
@@ -21,8 +21,10 @@ public class AdminPaymentController {
     private final PaymentPackageService paymentPackageService;
 
     @GetMapping("/transactions")
-    public ResponseEntity<List<PaymentTransactionResponseDTO>> getAllTransaction(){
-        List<PaymentTransactionResponseDTO> transactions = transactionService.getAllTransaction();
+    public ResponseEntity<PageResponse<PaymentTransactionResponseDTO>> getAllTransaction(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        PageResponse<PaymentTransactionResponseDTO> transactions = transactionService.getAllTransaction(page, size);
         return ResponseEntity.status(HttpStatus.OK).body(transactions);
     }
     @PostMapping("/packages")

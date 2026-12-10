@@ -1,12 +1,14 @@
 package com.example.itjobportal.service;
 
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.PaymentTransactionResponseDTO;
 import com.example.itjobportal.entity.PaymentTransaction;
 import com.example.itjobportal.repository.PaymentTransactionRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-
-import java.util.List;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -29,10 +31,10 @@ public class PaymentTransactionService {
                 .build();
     }
 
-    public List<PaymentTransactionResponseDTO> getAllTransaction(){
-        List<PaymentTransaction> paymentTransactions = paymentTransactionRepository.findAll();
-        return paymentTransactions.stream()
-                .map(this::toDTO)
-                .toList();
+    @Transactional(readOnly = true)
+    public PageResponse<PaymentTransactionResponseDTO> getAllTransaction(int page, int size) {
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        Page<PaymentTransaction> transactionPage = paymentTransactionRepository.findAllWithUser(pageable);
+        return PageResponse.from(transactionPage.map(this::toDTO));
     }
 }

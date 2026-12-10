@@ -15,9 +15,7 @@ import com.example.itjobportal.repository.JobRepository;
 import com.example.itjobportal.repository.SkilllRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -138,7 +136,7 @@ public class JobService {
 
     @Transactional(readOnly = true)
     public PageResponse<JobDTO> getAllJob(int page, int size) {
-        Pageable pageable = buildPageable(page, size);
+        Pageable pageable = PageResponse.buildPageable(page, size);
         Page<Job> jobPage = jobRepository.findAllJobs(pageable);
         return PageResponse.from(jobPage.map(this::toDTO));
     }
@@ -161,7 +159,7 @@ public class JobService {
 
     @Transactional(readOnly = true)
     public PageResponse<JobDTO> searchJobs(String name, String location, String level, String typeJob, int page, int size) {
-        Pageable pageable = buildPageable(page, size);
+        Pageable pageable = PageResponse.buildPageable(page, size);
         String normalizedName = normalizeFilter(name);
         String normalizedLocation = normalizeFilter(location);
         EJobLevel jobLevel = parseEnum(EJobLevel.class, level, "level");
@@ -169,16 +167,6 @@ public class JobService {
 
         Page<Job> jobPage = jobRepository.searchJobs(normalizedName, normalizedLocation, jobLevel, jobType, pageable);
         return PageResponse.from(jobPage.map(this::toDTO));
-    }
-
-    private Pageable buildPageable(int page, int size) {
-        if (page < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page index must not be less than 0");
-        }
-        if (size < 1 || size > 100) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page size must be between 1 and 100");
-        }
-        return PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
     }
 
     private String normalizeFilter(String value) {

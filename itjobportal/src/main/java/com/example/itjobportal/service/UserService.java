@@ -1,10 +1,13 @@
 package com.example.itjobportal.service;
 
 import com.example.itjobportal.dto.AuthDTO;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.UserDTO;
 import com.example.itjobportal.entity.User;
 import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -12,8 +15,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -137,11 +140,12 @@ public class UserService {
         return toDTO(myprofile);
     }
 
-    public List<UserDTO> getUserByNameOrEmail(String keyword){
-        List<User> users = userRepository.getUserByNameOrEmail(keyword);
-        return users.stream()
-                .map(this::toDTO)
-                .toList();
+    @Transactional(readOnly = true)
+    public PageResponse<UserDTO> getUserByNameOrEmail(String keyword, int page, int size) {
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        String normalizedKeyword = (keyword == null || keyword.isBlank()) ? null : keyword.trim();
+        Page<User> users = userRepository.getUserByNameOrEmail(normalizedKeyword, pageable);
+        return PageResponse.from(users.map(this::toDTO));
     }
 
 }

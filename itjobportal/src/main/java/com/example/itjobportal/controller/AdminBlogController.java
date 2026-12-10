@@ -2,14 +2,13 @@ package com.example.itjobportal.controller;
 
 import com.example.itjobportal.dto.BlogCreateRequest;
 import com.example.itjobportal.dto.BlogUpdateRequest;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.entity.Blog;
 import com.example.itjobportal.service.BlogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -52,8 +51,10 @@ public class AdminBlogController {
 
     // GET ALL BLOGS
     @GetMapping
-    public ResponseEntity<List<Blog>> getAllBlogs() {
-        List<Blog> blogs = blogService.getAllBlogs();
+    public ResponseEntity<PageResponse<Blog>> getAllBlogs(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        PageResponse<Blog> blogs = blogService.getAllBlogs(page, size);
         return ResponseEntity.status(HttpStatus.OK).body(blogs);
     }
 
@@ -68,8 +69,11 @@ public class AdminBlogController {
     }
 
     @GetMapping("/category/{id}")
-    public ResponseEntity<List<Blog>> getBlogsByCategory(@PathVariable Long id) {
-        List<Blog> blogs = blogService.getBlogsByCategory(id);
+    public ResponseEntity<PageResponse<Blog>> getBlogsByCategory(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        PageResponse<Blog> blogs = blogService.getBlogsByCategory(id, page, size);
         return ResponseEntity.status(HttpStatus.OK).body(blogs);
     }
 
