@@ -5,11 +5,23 @@ import com.example.itjobportal.entity.Company;
 import com.example.itjobportal.entity.Job;
 import com.example.itjobportal.entity.Resume;
 import com.example.itjobportal.entity.User;
+import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.enums.Estatus;
 import com.example.itjobportal.repository.ResumeRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.text.Normalizer;
+import java.time.Duration;
 import java.util.List;
 
 @Service
@@ -21,6 +33,15 @@ public class ResumeService {
     private final UserService userService;
     private final EmailService emailService;
     private final NotificationService notificationService;
+    private final CloudinaryService cloudinaryService;
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
+
+    public record CvDownloadResult(byte[] content, String fileName) {
+    }
 
     private Resume toEntity(ResumeDTO resumeDTO, User user, Job job){
         return Resume.builder()
@@ -47,23 +68,140 @@ public class ResumeService {
                 .build();
     }
 
+    @Transactional
     public ResumeDTO createResume(ResumeDTO resumeDTO, Long jobId){
+        if (resumeDTO == null || resumeDTO.getUrl() == null || resumeDTO.getUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CV URL must not be empty");
+        }
         User currentUser = userService.getCurrentUser();
         Job job = jobService.findById(jobId);
+        return saveAndNotifyResume(currentUser, job, resumeDTO.getUrl().trim());
+    }
 
+    /**
+     * Uploads a PDF CV to Cloudinary and submits a job application.
+     */
+    @Transactional
+    public ResumeDTO createResumeWithPdf(MultipartFile file, Long jobId) {
+        validatePdfFile(file);
+        User currentUser = userService.getCurrentUser();
+        Job job = jobService.findById(jobId);
+        String cvUrl = cloudinaryService.uploadFile(file, "cvs");
+        return saveAndNotifyResume(currentUser, job, cvUrl);
+    }
+
+    private ResumeDTO saveAndNotifyResume(User currentUser, Job job, String cvUrl) {
         Resume resume = Resume.builder()
                 .email(currentUser.getEmail())
-                .url(resumeDTO.getUrl())
+                .url(cvUrl)
                 .status(Estatus.PENDING)
                 .user(currentUser)
                 .job(job)
                 .build();
 
-
         Resume savedResume = resumeRepository.save(resume);
-        sendApplicationSuccessEmail(currentUser,job, savedResume.getId());
+        sendApplicationSuccessEmail(currentUser, job, savedResume.getId());
         notificationService.notifyEmployerOnJobApplication(savedResume);
         return toDTO(savedResume);
+    }
+
+    private void validatePdfFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CV file must not be empty");
+        }
+        String originalFilename = file.getOriginalFilename();
+        String contentType = file.getContentType();
+        boolean hasFilename = originalFilename != null && !originalFilename.isBlank();
+        boolean hasPdfExtension = hasFilename && originalFilename.toLowerCase().endsWith(".pdf");
+        boolean isPdfContentType = "application/pdf".equalsIgnoreCase(contentType);
+        boolean isOctetStream = "application/octet-stream".equalsIgnoreCase(contentType);
+
+        if (hasFilename && !hasPdfExtension) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only PDF files are allowed");
+        }
+        if (!isPdfContentType && !(hasPdfExtension && (contentType == null || isOctetStream))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only PDF files are allowed");
+        }
+    }
+
+    /**
+     * Downloads the candidate CV and transitions status from PENDING to REVIEWING.
+     */
+    @Transactional
+    public CvDownloadResult downloadCvAndMarkReviewing(Long resumeId) {
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employers can download candidate CVs");
+        }
+
+        Resume resume = getResumeEntityById(resumeId);
+        Company company = resume.getJob() != null ? resume.getJob().getCompany() : null;
+        User jobEmployer = company != null ? company.getEmployer() : null;
+        if (jobEmployer == null || !jobEmployer.getId().equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to download this CV");
+        }
+
+        if (resume.getUrl() == null || resume.getUrl().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "CV file URL is not available");
+        }
+
+        byte[] content = fetchFileFromUrl(resume.getUrl());
+
+        if (resume.getStatus() == Estatus.PENDING) {
+            resume.setStatus(Estatus.REVIEWING);
+            resumeRepository.save(resume);
+        }
+
+        return new CvDownloadResult(content, buildCvFileName(resume));
+    }
+
+    private byte[] fetchFileFromUrl(String fileUrl) {
+        URI uri;
+        try {
+            uri = URI.create(fileUrl.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid CV file URL");
+        }
+
+        String scheme = uri.getScheme();
+        if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported CV file URL scheme");
+        }
+
+        HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(15))
+                .GET()
+                .build();
+        try {
+            HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() < 200 || response.statusCode() >= 300
+                    || response.body() == null || response.body().length == 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Failed to download CV file from storage");
+            }
+            return response.body();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "CV download was interrupted");
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Failed to download CV file: " + ex.getMessage());
+        }
+    }
+
+    private String buildCvFileName(Resume resume) {
+        String rawName = (resume.getUser() != null && resume.getUser().getFullName() != null)
+                ? resume.getUser().getFullName()
+                : "";
+        String asciiName = Normalizer.normalize(rawName, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'D')
+                .trim()
+                .replaceAll("[^a-zA-Z0-9._-]+", "_")
+                .replaceAll("^_+|_+$", "");
+        if (asciiName.isBlank()) {
+            asciiName = "candidate";
+        }
+        return "cv_" + asciiName + "_" + resume.getId() + ".pdf";
     }
 
     private void sendApplicationSuccessEmail(User user, Job job, Long resumeId) {

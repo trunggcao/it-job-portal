@@ -3,10 +3,14 @@ package com.example.itjobportal.controller;
 import com.example.itjobportal.dto.ResumeDTO;
 import com.example.itjobportal.service.ResumeService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @RestController
@@ -15,6 +19,19 @@ import java.util.List;
 public class RecruiterResumeController {
 
     private final ResumeService resumeService;
+
+    @GetMapping("/{id}/download")
+    public ResponseEntity<byte[]> downloadCv(@PathVariable Long id) {
+        ResumeService.CvDownloadResult cvFile = resumeService.downloadCvAndMarkReviewing(id);
+        ContentDisposition contentDisposition = ContentDisposition.attachment()
+                .filename(cvFile.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition.toString())
+                .contentLength(cvFile.content().length)
+                .body(cvFile.content());
+    }
 
     @PutMapping("/{id}/status")
     public ResponseEntity<ResumeDTO> updateStatus(@PathVariable Long id,
