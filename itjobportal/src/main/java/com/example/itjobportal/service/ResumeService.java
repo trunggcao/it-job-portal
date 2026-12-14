@@ -149,7 +149,8 @@ public class ResumeService {
 
         if (resume.getStatus() == Estatus.PENDING) {
             resume.setStatus(Estatus.REVIEWING);
-            resumeRepository.save(resume);
+            Resume updatedResume = resumeRepository.save(resume);
+            notificationService.notifyCandidateOnResumeReviewing(updatedResume);
         }
 
         return new CvDownloadResult(content, buildCvFileName(resume));

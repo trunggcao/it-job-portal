@@ -123,6 +123,33 @@ public class NotificationService {
         );
     }
 
+    public void notifyCandidateOnResumeReviewing(Resume resume) {
+        if (resume == null || resume.getUser() == null) {
+            log.warn("Skip resume reviewing notification because candidate data is incomplete");
+            return;
+        }
+        User candidate = resume.getUser();
+        String jobName = resume.getJob() != null ? resume.getJob().getName() : "vị trí đã ứng tuyển";
+        String companyName = (resume.getJob() != null && resume.getJob().getCompany() != null)
+                ? resume.getJob().getCompany().getCompanyName()
+                : "nhà tuyển dụng";
+
+        String title = "CV của bạn đang được xem xét";
+        String message = String.format(
+                "CV của bạn cho vị trí %s tại %s đã được nhà tuyển dụng xem xét.",
+                jobName, companyName
+        );
+
+        createAndSendNotification(
+                candidate,
+                NotificationType.RESUME_REVIEWING,
+                title,
+                message,
+                resume.getId(),
+                "RESUME"
+        );
+    }
+
     public void notifyEmployerOnVerificationResult(CompanyVerification verification, boolean approved) {
         if (verification == null || verification.getCompany() == null) {
             log.warn("Skip verification notification because company data is incomplete");
