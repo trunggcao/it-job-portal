@@ -6,13 +6,16 @@ import com.example.itjobportal.dto.ProjectDTO;
 import com.example.itjobportal.dto.SkillDTO;
 import com.example.itjobportal.entity.*;
 import com.example.itjobportal.enums.EUserRole;
+import com.example.itjobportal.exception.InsufficientPointsException;
 import com.example.itjobportal.repository.CandidateProfileRepository;
 import com.example.itjobportal.repository.ProfileUnlockRepository;
 import com.example.itjobportal.repository.SkilllRepository;
 import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +23,8 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class CandidateProfileService {
+
+    public static final int UNLOCK_PROFILE_COST = 15;
 
     private final CandidateProfileRepository candidateProfileRepository;
     private final UserRepository userRepository;
@@ -180,20 +185,34 @@ public class CandidateProfileService {
         return toResponseDTO(profile, isUnlocked);
     }
 
+
     @Transactional
-    public void unlockProfile(Long employerId, Long profileId) {
-        // 1. Kiểm tra xem hồ sơ này có tồn tại trong hệ thống không
+    public int unlockProfile(Long employerId, Long profileId) {
         candidateProfileRepository.findById(profileId)
-                .orElseThrow(() -> new RuntimeException("Profile is not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Profile is not found"));
 
-        // check info nha tuyen dung
-        userRepository.findById(employerId)
-                .orElseThrow(() -> new RuntimeException("Employer is not found"));
+        User employer = userRepository.findById(employerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employer is not found"));
 
-        // 2. Kiểm tra xem Nhà tuyển dụng này đã mở khóa hồ sơ này trước đó chưa (tránh trùng lặp)
-        boolean alreadyUnlocked = profileUnlockRepository.existsByEmployerIdAndProfileId(employerId, profileId);
-        if (alreadyUnlocked) {
-            throw new RuntimeException("Profile is already unlock");
+        if (employer.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employer can unlock candidate profile");
+        }
+
+        if (profileUnlockRepository.existsByEmployerIdAndProfileId(employerId, profileId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Profile is already unlocked");
+        }
+
+        int currentPoints = employer.getPoints() != null ? employer.getPoints() : 0;
+        if (currentPoints < UNLOCK_PROFILE_COST) {
+            throw new InsufficientPointsException(currentPoints, UNLOCK_PROFILE_COST);
+        }
+
+        int updatedRows = userRepository.deductPointsIfEnough(employerId, UNLOCK_PROFILE_COST);
+        if (updatedRows == 0) {
+            int latestPoints = userRepository.findById(employerId)
+                    .map(u -> u.getPoints() != null ? u.getPoints() : 0)
+                    .orElse(0);
+            throw new InsufficientPointsException(latestPoints, UNLOCK_PROFILE_COST);
         }
 
         ProfileUnlock unlockRecord = ProfileUnlock.builder()
@@ -202,6 +221,7 @@ public class CandidateProfileService {
                 .build();
 
         profileUnlockRepository.save(unlockRecord);
+        return currentPoints - UNLOCK_PROFILE_COST;
     }
 
 }

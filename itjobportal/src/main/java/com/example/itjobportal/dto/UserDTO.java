@@ -21,6 +21,7 @@ public class UserDTO {
     private String password;
     private String profileImageUrl;
     private EUserRole role;
+    private Integer points;
     private Long companyId;
     private Boolean companyIsAtive;
     private LocalDateTime createdAt;

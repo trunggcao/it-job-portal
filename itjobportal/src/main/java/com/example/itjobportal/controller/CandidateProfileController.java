@@ -54,12 +54,16 @@ public class CandidateProfileController {
     }
 
     @PostMapping("/unlock")
-    public ResponseEntity<Map<String, String>> unlockProfile(
+    public ResponseEntity<Map<String, Object>> unlockProfile(
             @RequestParam Long employerId,
             @RequestParam Long profileId) {
 
-        candidateProfileService.unlockProfile(employerId, profileId);
+        int remainingPoints = candidateProfileService.unlockProfile(employerId, profileId);
 
-        return ResponseEntity.ok(Map.of("message", "unclock infor success"));
+        return ResponseEntity.ok(Map.of(
+                "message", "Unlock profile success",
+                "deductedPoints", CandidateProfileService.UNLOCK_PROFILE_COST,
+                "remainingPoints", remainingPoints
+        ));
     }
 }
