@@ -3,6 +3,7 @@ package com.example.itjobportal.controller;
 import com.example.itjobportal.dto.JobDTO;
 import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.service.JobService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,7 +19,7 @@ public class JobController {
     private final JobService jobService;
 
     @PostMapping
-    public ResponseEntity<JobDTO> createJob(@RequestBody JobDTO jobDTO){
+    public ResponseEntity<JobDTO> createJob(@Valid @RequestBody JobDTO jobDTO){
         JobDTO newJob = jobService.createJob(jobDTO);
         return ResponseEntity.status(HttpStatus.CREATED).body(newJob);
     }
@@ -32,7 +33,7 @@ public class JobController {
     }
 
     @PutMapping("/{id}")
-    public  ResponseEntity<JobDTO> updateJob(@PathVariable Long id, @RequestBody JobDTO jobDTO){
+    public  ResponseEntity<JobDTO> updateJob(@PathVariable Long id, @Valid @RequestBody JobDTO jobDTO){
         JobDTO jobUpdated = jobService.updateJob(id, jobDTO);
         return ResponseEntity.status(HttpStatus.OK).body(jobUpdated);
     }

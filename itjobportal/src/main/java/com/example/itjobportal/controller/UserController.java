@@ -3,6 +3,7 @@ package com.example.itjobportal.controller;
 import com.example.itjobportal.dto.AuthDTO;
 import com.example.itjobportal.dto.UserDTO;
 import com.example.itjobportal.service.UserService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,7 +18,7 @@ public class UserController {
     private final UserService userService;
 
     @PostMapping("/register")
-    public ResponseEntity<UserDTO> registerUser(@RequestBody UserDTO userDTO){
+    public ResponseEntity<UserDTO> registerUser(@Valid @RequestBody UserDTO userDTO){
         UserDTO registerUser = userService.registerUser(userDTO);
         return  ResponseEntity.status(HttpStatus.CREATED).body(registerUser);
     }
@@ -33,7 +34,7 @@ public class UserController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody AuthDTO authDTO){
+    public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody AuthDTO authDTO){
         try{
             if (!userService.isAccountActive(authDTO.getEmail())){
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(

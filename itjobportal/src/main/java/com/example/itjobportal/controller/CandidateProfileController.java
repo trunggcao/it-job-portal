@@ -4,6 +4,7 @@ import com.example.itjobportal.dto.CandidateProfileDTO;
 import com.example.itjobportal.dto.CandidateSearchResponseDTO;
 import com.example.itjobportal.entity.CandidateProfile;
 import com.example.itjobportal.service.CandidateProfileService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +21,7 @@ public class CandidateProfileController {
 
     @PostMapping("/save/{userId}")
     public ResponseEntity<CandidateProfileDTO> saveOrUpdateProfile(@PathVariable Long userId,
-                                                                   @RequestBody CandidateProfileDTO dto){
+                                                                   @Valid @RequestBody CandidateProfileDTO dto){
         CandidateProfileDTO savedProfile = candidateProfileService.saveOrUpdateProfile(userId,dto);
         return ResponseEntity.status(HttpStatus.CREATED).body(savedProfile);
     }

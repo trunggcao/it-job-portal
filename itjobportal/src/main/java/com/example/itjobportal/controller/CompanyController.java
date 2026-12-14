@@ -3,6 +3,7 @@ package com.example.itjobportal.controller;
 import com.example.itjobportal.dto.CompanyDTO;
 import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.service.CompanyService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,7 +17,7 @@ public class CompanyController {
     private final CompanyService companyService;
 
     @PostMapping
-    public ResponseEntity<CompanyDTO> createCompany(@RequestBody CompanyDTO companyDTO){
+    public ResponseEntity<CompanyDTO> createCompany(@Valid @RequestBody CompanyDTO companyDTO){
         CompanyDTO newCompany = companyService.createCompany(companyDTO);
         return ResponseEntity.status(HttpStatus.CREATED).body(newCompany);
     }
@@ -35,7 +36,7 @@ public class CompanyController {
     }
 
     @PutMapping("/{companyId}")
-    public ResponseEntity<CompanyDTO> updateCompany(@PathVariable Long companyId,@RequestBody CompanyDTO companyDTO){
+    public ResponseEntity<CompanyDTO> updateCompany(@PathVariable Long companyId, @Valid @RequestBody CompanyDTO companyDTO){
         CompanyDTO updateCompany = companyService.updateCompany(companyId,companyDTO);
         return ResponseEntity.ok(updateCompany);
     }

@@ -4,6 +4,7 @@ package com.example.itjobportal.controller;
 import com.example.itjobportal.dto.ProjectDTO;
 import com.example.itjobportal.entity.Project;
 import com.example.itjobportal.service.ProjectService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -21,7 +22,7 @@ public class ProjectController {
     @PostMapping("/add/{userId}")
     public ResponseEntity<ProjectDTO> addProject(
             @PathVariable Long userId,
-            @RequestBody ProjectDTO dto) {
+            @Valid @RequestBody ProjectDTO dto) {
 
         Project savedProject = projectService.addProjectToProfile(userId, dto);
 
@@ -32,7 +33,7 @@ public class ProjectController {
     @PutMapping("/update/{projectId}")
     public ResponseEntity<ProjectDTO> updateProject(
             @PathVariable Long projectId,
-            @RequestBody ProjectDTO dto) {
+            @Valid @RequestBody ProjectDTO dto) {
 
         Project updatedProject = projectService.updateProject(projectId, dto);
         return ResponseEntity.ok(projectService.toDTO(updatedProject));

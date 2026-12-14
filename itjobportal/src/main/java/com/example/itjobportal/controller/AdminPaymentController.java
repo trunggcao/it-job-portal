@@ -6,6 +6,7 @@ import com.example.itjobportal.dto.UpdateActiveRequest;
 import com.example.itjobportal.entity.PaymentPackage;
 import com.example.itjobportal.service.PaymentPackageService;
 import com.example.itjobportal.service.PaymentTransactionService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,7 +29,7 @@ public class AdminPaymentController {
         return ResponseEntity.status(HttpStatus.OK).body(transactions);
     }
     @PostMapping("/packages")
-    public ResponseEntity<PaymentPackage> createPaymentPackage(@RequestBody PaymentPackage paymentPackage){
+    public ResponseEntity<PaymentPackage> createPaymentPackage(@Valid @RequestBody PaymentPackage paymentPackage){
         PaymentPackage newPackage =  paymentPackageService.createPackage(paymentPackage);
         return ResponseEntity.status(HttpStatus.CREATED).body(newPackage);
     }

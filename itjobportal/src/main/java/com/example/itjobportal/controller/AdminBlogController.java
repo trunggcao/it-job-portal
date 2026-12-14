@@ -5,6 +5,7 @@ import com.example.itjobportal.dto.BlogUpdateRequest;
 import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.entity.Blog;
 import com.example.itjobportal.service.BlogService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,7 +18,7 @@ public class AdminBlogController {
     private final BlogService blogService;
 
     @PostMapping
-    public ResponseEntity<Blog> createBlog(@RequestBody BlogCreateRequest request) {
+    public ResponseEntity<Blog> createBlog(@Valid @RequestBody BlogCreateRequest request) {
         // request.getImage() bây giờ đã là URL (String) từ Cloudinary gửi về
         Blog created = blogService.createBlog(request, request.getImage());
 
@@ -27,7 +28,7 @@ public class AdminBlogController {
     @PutMapping("/{id}")
     public ResponseEntity<Blog> updateBlog(
             @PathVariable Long id,
-            @RequestBody BlogUpdateRequest request) {
+            @Valid @RequestBody BlogUpdateRequest request) {
 
         // request.getImage() là URL ảnh mới (hoặc ảnh cũ) dạng String
         Blog updated = blogService.updateBlog(id, request, request.getImage());
