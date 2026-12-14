@@ -1,32 +1,30 @@
 package com.example.itjobportal.repository;
 
 import com.example.itjobportal.entity.Blog;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.util.List;
-
 public interface BlogRepository extends JpaRepository<Blog,Long> {
-    List<Blog> findByCategoryId(Long categoryId);
+    Page<Blog> findByCategoryId(Long categoryId, Pageable pageable);
 
-    List<Blog> findByPublishedTrueOrderByTimeDesc();
+    Page<Blog> findByPublishedTrue(Pageable pageable);
 
-    List<Blog> findByCategoryIdAndPublishedTrue(Long categoryId);
+    Page<Blog> findByCategoryIdAndPublishedTrue(Long categoryId, Pageable pageable);
 
     Blog findByIdAndPublishedTrue(Long id);
-    
+
     @Query("""
         SELECT b FROM Blog b
         WHERE b.published = true
         AND (:categoryId IS NULL OR b.category.id = :categoryId)
-        AND (
-            LOWER(b.title) LIKE LOWER(CONCAT('%', :keyword, '%'))
-        )
-        ORDER BY b.time DESC
+        AND (:keyword IS NULL OR LOWER(b.title) LIKE LOWER(CONCAT('%', :keyword, '%')))
     """)
-    List<Blog> searchPublishedBlogs(
+    Page<Blog> searchPublishedBlogs(
             @Param("categoryId") Long categoryId,
-            @Param("keyword") String keyword
+            @Param("keyword") String keyword,
+            Pageable pageable
     );
 }

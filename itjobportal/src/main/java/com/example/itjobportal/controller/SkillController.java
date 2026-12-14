@@ -2,6 +2,7 @@ package com.example.itjobportal.controller;
 
 import com.example.itjobportal.dto.SkillDTO;
 import com.example.itjobportal.service.SkillService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,7 +18,7 @@ public class SkillController {
     private final SkillService skillService;
 
     @PostMapping()
-    public ResponseEntity<SkillDTO> createSkill(@RequestBody SkillDTO skillDTO){
+    public ResponseEntity<SkillDTO> createSkill(@Valid @RequestBody SkillDTO skillDTO){
         SkillDTO newSkill = skillService.createSkill(skillDTO);
         return ResponseEntity.status(HttpStatus.CREATED).body(newSkill);
     }
@@ -29,7 +30,7 @@ public class SkillController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<SkillDTO> updateSkill(@PathVariable Long id, @RequestBody SkillDTO skillDTO){
+    public ResponseEntity<SkillDTO> updateSkill(@PathVariable Long id, @Valid @RequestBody SkillDTO skillDTO){
         SkillDTO skillUpdated = skillService.updateSkill(id,skillDTO);
         return ResponseEntity.status(HttpStatus.OK).body(skillUpdated);
     }

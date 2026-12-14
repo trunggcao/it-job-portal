@@ -5,11 +5,12 @@ import com.example.itjobportal.dto.ResumeDTO;
 import com.example.itjobportal.service.ResumeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequiredArgsConstructor
@@ -18,14 +19,22 @@ public class CandidateResumeController {
 
     private final ResumeService resumeService;
 
-    @PostMapping("/apply/jobs/{jobId}")
+    @PostMapping(value = "/apply/jobs/{jobId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ResumeDTO> applyJobWithPdf(
+            @PathVariable Long jobId,
+            @RequestParam("file") MultipartFile file) {
+        ResumeDTO createdResume = resumeService.createResumeWithPdf(file, jobId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(createdResume);
+    }
+
+    @PostMapping(value = "/apply/jobs/{jobId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResumeDTO> applyJob(
             @PathVariable Long jobId,
             @RequestBody ResumeDTO resumeDTO) {
 
-        ResumeDTO createdResume = resumeService.createResume( resumeDTO, jobId);
+        ResumeDTO createdResume = resumeService.createResume(resumeDTO, jobId);
 
-      return ResponseEntity.status(HttpStatus.CREATED).body(createdResume);
+        return ResponseEntity.status(HttpStatus.CREATED).body(createdResume);
     }
 
     @GetMapping("/{id}")

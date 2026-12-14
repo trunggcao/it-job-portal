@@ -1,13 +1,12 @@
 package com.example.itjobportal.controller;
 
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.entity.Blog;
 import com.example.itjobportal.service.BlogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -16,8 +15,10 @@ public class BlogController {
     private final BlogService blogService;
 
     @GetMapping
-    public ResponseEntity<List<Blog>> getPublishedBlogs() {
-        return ResponseEntity.status(HttpStatus.OK).body(blogService.getPublishedBlogs());
+    public ResponseEntity<PageResponse<Blog>> getPublishedBlogs(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.status(HttpStatus.OK).body(blogService.getPublishedBlogs(page, size));
     }
 
     // GET BLOG DETAIL
@@ -28,22 +29,28 @@ public class BlogController {
 
     // GET BLOG BY CATEGORY
     @GetMapping("/category/{id}")
-    public ResponseEntity<List<Blog>> getBlogsByCategory(@PathVariable Long id) {
-        return ResponseEntity.status(HttpStatus.OK).body(blogService.getPublishedBlogsByCategory(id));
+    public ResponseEntity<PageResponse<Blog>> getBlogsByCategory(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.status(HttpStatus.OK).body(blogService.getPublishedBlogsByCategory(id, page, size));
     }
+
     @GetMapping("/search")
-    public ResponseEntity<List<Blog>> searchBlogs(
-            @RequestParam String keyword
-    ) {
-        return ResponseEntity.status(HttpStatus.OK).body(blogService.searchPublishedBlogs(null,keyword));
+    public ResponseEntity<PageResponse<Blog>> searchBlogs(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.status(HttpStatus.OK).body(blogService.searchPublishedBlogs(null, keyword, page, size));
     }
 
     //SEARCH BY CATEGORY
     @GetMapping("/category/{id}/search")
-    public ResponseEntity<List<Blog>> searchBlogsByCategory(
+    public ResponseEntity<PageResponse<Blog>> searchBlogsByCategory(
             @PathVariable Long id,
-            @RequestParam String keyword
-    ) {
-        return ResponseEntity.status(HttpStatus.OK).body(blogService.searchPublishedBlogs(id,keyword));
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.status(HttpStatus.OK).body(blogService.searchPublishedBlogs(id, keyword, page, size));
     }
 }

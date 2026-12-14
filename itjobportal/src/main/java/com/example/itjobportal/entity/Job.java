@@ -29,6 +29,7 @@ public class Job {
     private String location;
     private Double salary;
     @Enumerated(EnumType.STRING)
+    @Column(columnDefinition = "VARCHAR(32)")
     private EJobLevel level;
     @Column(columnDefinition = "MEDIUMTEXT")
     private String description;
@@ -37,6 +38,7 @@ public class Job {
     private boolean isActive;
 
     @Enumerated(EnumType.STRING)
+    @Column(columnDefinition = "VARCHAR(32)")
     private ETypeJob typeJob;
     @Column(columnDefinition = "MEDIUMTEXT")
     private String requirement;

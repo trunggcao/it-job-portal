@@ -1,7 +1,9 @@
 package com.example.itjobportal.controller;
 
 import com.example.itjobportal.dto.JobDTO;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.service.JobService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,19 +19,21 @@ public class JobController {
     private final JobService jobService;
 
     @PostMapping
-    public ResponseEntity<JobDTO> createJob(@RequestBody JobDTO jobDTO){
+    public ResponseEntity<JobDTO> createJob(@Valid @RequestBody JobDTO jobDTO){
         JobDTO newJob = jobService.createJob(jobDTO);
         return ResponseEntity.status(HttpStatus.CREATED).body(newJob);
     }
 
     @GetMapping
-    public ResponseEntity<List<JobDTO>> getAllJob(){
-        List<JobDTO> jobs = jobService.getAllJob(); 
+    public ResponseEntity<PageResponse<JobDTO>> getAllJob(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        PageResponse<JobDTO> jobs = jobService.getAllJob(page, size);
         return ResponseEntity.status(HttpStatus.OK).body(jobs);
     }
 
     @PutMapping("/{id}")
-    public  ResponseEntity<JobDTO> updateJob(@PathVariable Long id, @RequestBody JobDTO jobDTO){
+    public  ResponseEntity<JobDTO> updateJob(@PathVariable Long id, @Valid @RequestBody JobDTO jobDTO){
         JobDTO jobUpdated = jobService.updateJob(id, jobDTO);
         return ResponseEntity.status(HttpStatus.OK).body(jobUpdated);
     }
@@ -47,8 +51,16 @@ public class JobController {
     }
 
     @GetMapping("/search")
-    public ResponseEntity<List<JobDTO>> findByName(@RequestParam String keyword){
-        List<JobDTO> jobs = jobService.findByName(keyword);
+    public ResponseEntity<PageResponse<JobDTO>> searchJobs(
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String location,
+            @RequestParam(required = false) String level,
+            @RequestParam(required = false) String typeJob,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        String searchName = (name != null && !name.isBlank()) ? name : keyword;
+        PageResponse<JobDTO> jobs = jobService.searchJobs(searchName, location, level, typeJob, page, size);
         return ResponseEntity.status(HttpStatus.OK).body(jobs);
     }
 

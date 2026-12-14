@@ -2,15 +2,19 @@ package com.example.itjobportal.service;
 
 import com.example.itjobportal.dto.BlogCreateRequest;
 import com.example.itjobportal.dto.BlogUpdateRequest;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.entity.Blog;
 import com.example.itjobportal.entity.BlogCategory;
 import com.example.itjobportal.repository.BlogCategoryRepository;
 import com.example.itjobportal.repository.BlogRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -73,8 +77,14 @@ public class BlogService {
                 .orElseThrow(() -> new RuntimeException("Blog not found"));
     }
 
-    public List<Blog> getAllBlogs() {
-        return blogRepository.findAll();
+    private Pageable buildBlogPageable(int page, int size) {
+        return PageResponse.buildPageable(page, size, Sort.by(Sort.Direction.DESC, "time", "id"));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<Blog> getAllBlogs(int page, int size) {
+        Page<Blog> blogPage = blogRepository.findAll(buildBlogPageable(page, size));
+        return PageResponse.from(blogPage);
     }
 
     public Blog publishBlog(Long id, boolean published) {
@@ -84,16 +94,22 @@ public class BlogService {
         return blogRepository.save(blog);
     }
 
-    public List<Blog> getBlogsByCategory(Long categoryId) {
-        return blogRepository.findByCategoryId(categoryId);
+    @Transactional(readOnly = true)
+    public PageResponse<Blog> getBlogsByCategory(Long categoryId, int page, int size) {
+        Page<Blog> blogPage = blogRepository.findByCategoryId(categoryId, buildBlogPageable(page, size));
+        return PageResponse.from(blogPage);
     }
 
-    public List<Blog> getPublishedBlogs() {
-        return blogRepository.findByPublishedTrueOrderByTimeDesc();
+    @Transactional(readOnly = true)
+    public PageResponse<Blog> getPublishedBlogs(int page, int size) {
+        Page<Blog> blogPage = blogRepository.findByPublishedTrue(buildBlogPageable(page, size));
+        return PageResponse.from(blogPage);
     }
 
-    public List<Blog> getPublishedBlogsByCategory(Long categoryId) {
-        return blogRepository.findByCategoryIdAndPublishedTrue(categoryId);
+    @Transactional(readOnly = true)
+    public PageResponse<Blog> getPublishedBlogsByCategory(Long categoryId, int page, int size) {
+        Page<Blog> blogPage = blogRepository.findByCategoryIdAndPublishedTrue(categoryId, buildBlogPageable(page, size));
+        return PageResponse.from(blogPage);
     }
 
     public Blog getPublishedBlogDetail(Long id) {
@@ -104,7 +120,10 @@ public class BlogService {
         return blog;
     }
 
-    public List<Blog> searchPublishedBlogs(Long categoryId, String keyword) {
-        return blogRepository.searchPublishedBlogs(categoryId, keyword);
+    @Transactional(readOnly = true)
+    public PageResponse<Blog> searchPublishedBlogs(Long categoryId, String keyword, int page, int size) {
+        String normalizedKeyword = (keyword == null || keyword.isBlank()) ? null : keyword.trim();
+        Page<Blog> blogPage = blogRepository.searchPublishedBlogs(categoryId, normalizedKeyword, buildBlogPageable(page, size));
+        return PageResponse.from(blogPage);
     }
 }
