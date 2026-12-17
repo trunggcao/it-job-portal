@@ -1,5 +1,6 @@
 package com.example.itjobportal.controller;
 
+import com.example.itjobportal.dto.PaymentStatusResponse;
 import com.example.itjobportal.dto.StripeRequest;
 import com.example.itjobportal.dto.StripeResponse;
 import com.example.itjobportal.entity.PaymentPackage;
@@ -33,6 +34,13 @@ public class CheckoutController {
         return ResponseEntity
                 .status(HttpStatus.OK)
                 .body(stripeResponse);
+    }
+
+    @GetMapping("/checkout/status")
+    public ResponseEntity<PaymentStatusResponse> getCheckoutStatus(
+            @RequestParam("sessionId") String sessionId,
+            Principal principal) {
+        return ResponseEntity.ok(stripeService.getCheckoutStatus(sessionId, principal));
     }
 
 }

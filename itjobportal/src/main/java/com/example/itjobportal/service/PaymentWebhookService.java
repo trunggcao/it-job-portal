@@ -46,7 +46,8 @@ public class PaymentWebhookService {
             PaymentPackage paymentPackage = packageRepository.findById(packageId)
                     .orElseThrow(() -> new RuntimeException("Package not found: " + packageId));
 
-            user.setPoints(user.getPoints() + pointsToAdd);
+            int currentPoints = user.getPoints() != null ? user.getPoints() : 0;
+            user.setPoints(currentPoints + pointsToAdd);
             userRepository.save(user);
 
             PaymentTransaction transaction = PaymentTransaction.builder()
