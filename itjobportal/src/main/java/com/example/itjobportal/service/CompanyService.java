@@ -66,6 +66,7 @@ public class CompanyService {
                                         .status(c.getStatus() != null ? c.getStatus().name() : null)
                                         .taxCode(c.getTaxCode())
                                         .businessLicenseUrl(c.getBusinessLicenseUrl())
+                                        .businessLicenseUrls(CompanyVerificationService.resolveBusinessLicenseUrls(c))
                                         .rejectReason(c.getRejectReason())
                                         .companyId(company.getId())
                                         .companyName(company.getCompanyName())
@@ -101,6 +102,7 @@ public class CompanyService {
         return PageResponse.from(companies.map(this::toDTO));
     }
 
+    @Transactional(readOnly = true)
     public CompanyDTO getCompanyById(Long companyId){
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(()-> new RuntimeException("Company not found")) ;
