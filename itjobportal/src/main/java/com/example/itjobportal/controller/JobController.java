@@ -32,6 +32,14 @@ public class JobController {
         return ResponseEntity.status(HttpStatus.OK).body(jobs);
     }
 
+    @GetMapping("/active")
+    public ResponseEntity<PageResponse<JobDTO>> getActiveJobs(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        PageResponse<JobDTO> jobs = jobService.getActiveJobs(page, size);
+        return ResponseEntity.status(HttpStatus.OK).body(jobs);
+    }
+
     @PutMapping("/{id}")
     public  ResponseEntity<JobDTO> updateJob(@PathVariable Long id, @Valid @RequestBody JobDTO jobDTO){
         JobDTO jobUpdated = jobService.updateJob(id, jobDTO);

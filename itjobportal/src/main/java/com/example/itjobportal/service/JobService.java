@@ -14,19 +14,25 @@ import com.example.itjobportal.repository.CompanyRepository;
 import com.example.itjobportal.repository.JobRepository;
 import com.example.itjobportal.repository.SkilllRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class JobService {
 
     private final JobRepository jobRepository;
@@ -141,6 +147,26 @@ public class JobService {
         return PageResponse.from(jobPage.map(this::toDTO));
     }
 
+    @Transactional(readOnly = true)
+    public PageResponse<JobDTO> getActiveJobs(int page, int size) {
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        Page<Job> jobPage = jobRepository.findActiveJobs(LocalDate.now(), pageable);
+        return PageResponse.from(jobPage.map(this::toDTO));
+    }
+
+    /**
+     * Automatically marks active jobs whose endDate has passed as inactive.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    @Scheduled(cron = "0 0 * * * *")
+    @Transactional
+    public void deactivateExpiredJobs() {
+        int updatedCount = jobRepository.deactivateExpiredJobs(LocalDate.now());
+        if (updatedCount > 0) {
+            log.info("Deactivated {} expired job(s)", updatedCount);
+        }
+    }
+
     @Transactional
     public void deleteJob(Long id) {
         if (!jobRepository.existsById(id)) {
@@ -165,7 +191,8 @@ public class JobService {
         EJobLevel jobLevel = parseEnum(EJobLevel.class, level, "level");
         ETypeJob jobType = parseEnum(ETypeJob.class, typeJob, "typeJob");
 
-        Page<Job> jobPage = jobRepository.searchJobs(normalizedName, normalizedLocation, jobLevel, jobType, pageable);
+        Page<Job> jobPage = jobRepository.searchJobs(
+                normalizedName, normalizedLocation, jobLevel, jobType, LocalDate.now(), pageable);
         return PageResponse.from(jobPage.map(this::toDTO));
     }
 

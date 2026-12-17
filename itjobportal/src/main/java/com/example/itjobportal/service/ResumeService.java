@@ -22,6 +22,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 
 @Service
@@ -75,6 +76,7 @@ public class ResumeService {
         }
         User currentUser = userService.getCurrentUser();
         Job job = jobService.findById(jobId);
+        validateJobOpenForApplication(job);
         return saveAndNotifyResume(currentUser, job, resumeDTO.getUrl().trim());
     }
 
@@ -86,8 +88,15 @@ public class ResumeService {
         validatePdfFile(file);
         User currentUser = userService.getCurrentUser();
         Job job = jobService.findById(jobId);
+        validateJobOpenForApplication(job);
         String cvUrl = cloudinaryService.uploadFile(file, "cvs");
         return saveAndNotifyResume(currentUser, job, cvUrl);
+    }
+
+    private void validateJobOpenForApplication(Job job) {
+        if (!job.isActive() || (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job is not active");
+        }
     }
 
     private ResumeDTO saveAndNotifyResume(User currentUser, Job job, String cvUrl) {
