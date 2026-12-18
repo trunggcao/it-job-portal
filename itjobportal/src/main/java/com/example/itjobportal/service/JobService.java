@@ -10,9 +10,11 @@ import com.example.itjobportal.entity.User;
 import com.example.itjobportal.enums.EJobLevel;
 import com.example.itjobportal.enums.ETypeJob;
 import com.example.itjobportal.enums.EUserRole;
+import com.example.itjobportal.exception.InsufficientPointsException;
 import com.example.itjobportal.repository.CompanyRepository;
 import com.example.itjobportal.repository.JobRepository;
 import com.example.itjobportal.repository.SkilllRepository;
+import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -35,10 +37,13 @@ import java.util.List;
 @Slf4j
 public class JobService {
 
+    public static final int POINTS_PER_MONTH = 200;
+
     private final JobRepository jobRepository;
     private final CompanyRepository companyRepository;
     private final SkilllRepository skilllRepository;
     private final UserService userService;
+    private final UserRepository userRepository;
 
     public Job toEntity(JobDTO jobDTO, Company company, List<Skill> skills) {
         return Job.builder()
@@ -90,12 +95,22 @@ public class JobService {
                 .build();
     }
 
+    @Transactional
     public JobDTO createJob(JobDTO jobDTO) {
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employer can create job");
+        }
 
-        User curentUser = userService.getCurrentUser();
+        companyRepository.findByEmployerId(currentUser.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company is not found"));
 
-        Company company = companyRepository.findByEmployerId(curentUser.getId())
-                .orElseThrow(() -> new RuntimeException("Company is not found"));
+        int months = calculateBillingMonths(jobDTO.getStartDate(), jobDTO.getEndDate());
+        int requiredPoints = months * POINTS_PER_MONTH;
+        int remainingPoints = deductEmployerPoints(currentUser, requiredPoints, months);
+
+        Company company = companyRepository.findByEmployerId(currentUser.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company is not found"));
 
         List<Long> skillIds = jobDTO.getSkills().stream()
                 .map(SkillDTO::getId)
@@ -106,15 +121,39 @@ public class JobService {
         Job job = toEntity(jobDTO, company, skills);
         Job savedJob = jobRepository.save(job);
 
-        return toDTO(savedJob);
+        JobDTO response = toDTO(savedJob);
+        response.setPointsCharged(requiredPoints);
+        response.setRemainingPoints(remainingPoints);
+        return response;
     }
 
+    @Transactional
     public JobDTO updateJob(Long id, JobDTO jobDTO) {
         Job existingJob = jobRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Job is not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
 
-        Company company = companyRepository.findById(jobDTO.getCompanyId())
-                .orElseThrow(() -> new RuntimeException("Company is not found"));
+        User employer = existingJob.getCompany() != null ? existingJob.getCompany().getEmployer() : null;
+        int newMonths = calculateBillingMonths(jobDTO.getStartDate(), jobDTO.getEndDate());
+        int oldMonths = (existingJob.getStartDate() != null && existingJob.getEndDate() != null)
+                ? calculateBillingMonths(existingJob.getStartDate(), existingJob.getEndDate())
+                : newMonths;
+        int extraMonths = Math.max(0, newMonths - oldMonths);
+        int extraPoints = extraMonths * POINTS_PER_MONTH;
+
+        Integer remainingPoints = employer != null ? employer.getPoints() : null;
+        if (extraPoints > 0) {
+            if (employer == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Employer is not found");
+            }
+            remainingPoints = deductEmployerPoints(employer, extraPoints, extraMonths);
+            existingJob = jobRepository.findById(id)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
+        }
+
+        Company company = jobDTO.getCompanyId() != null
+                ? companyRepository.findById(jobDTO.getCompanyId())
+                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company is not found"))
+                : existingJob.getCompany();
 
         List<Long> skillIds = jobDTO.getSkills().stream()
                 .map(SkillDTO::getId)
@@ -137,7 +176,54 @@ public class JobService {
 
         Job updateJob = jobRepository.save(existingJob);
 
-        return toDTO(updateJob);
+        JobDTO response = toDTO(updateJob);
+        response.setPointsCharged(extraPoints);
+        response.setRemainingPoints(remainingPoints);
+        return response;
+    }
+
+    /**
+     * Calculates the number of 1-month billing periods (minimum 1 month, rounded up by calendar months).
+     */
+    public int calculateBillingMonths(LocalDate startDate, LocalDate endDate) {
+        if (startDate == null || endDate == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Start date and end date must not be null");
+        }
+        if (endDate.isBefore(startDate)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "End date must be on or after start date");
+        }
+        int months = 1;
+        while (startDate.plusMonths(months).isBefore(endDate)) {
+            months++;
+        }
+        return months;
+    }
+
+    private int deductEmployerPoints(User employer, int requiredPoints, int months) {
+        int currentPoints = employer.getPoints() != null ? employer.getPoints() : 0;
+        String errorMessage = String.format(
+                "Số điểm hiện tại không đủ để đăng tin tuyển dụng (cần %d điểm cho %d tháng, hiện có %d điểm).",
+                requiredPoints, months, currentPoints
+        );
+        if (currentPoints < requiredPoints) {
+            throw new InsufficientPointsException(currentPoints, requiredPoints, errorMessage);
+        }
+
+        int updatedRows = userRepository.deductPointsIfEnough(employer.getId(), requiredPoints);
+        if (updatedRows == 0) {
+            int latestPoints = userRepository.findById(employer.getId())
+                    .map(u -> u.getPoints() != null ? u.getPoints() : 0)
+                    .orElse(0);
+            throw new InsufficientPointsException(
+                    latestPoints,
+                    requiredPoints,
+                    String.format(
+                            "Số điểm hiện tại không đủ để đăng tin tuyển dụng (cần %d điểm cho %d tháng, hiện có %d điểm).",
+                            requiredPoints, months, latestPoints
+                    )
+            );
+        }
+        return currentPoints - requiredPoints;
     }
 
     @Transactional(readOnly = true)

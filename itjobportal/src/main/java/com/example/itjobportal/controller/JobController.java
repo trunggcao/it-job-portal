@@ -9,7 +9,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequiredArgsConstructor
@@ -70,6 +72,21 @@ public class JobController {
         String searchName = (name != null && !name.isBlank()) ? name : keyword;
         PageResponse<JobDTO> jobs = jobService.searchJobs(searchName, location, level, typeJob, page, size);
         return ResponseEntity.status(HttpStatus.OK).body(jobs);
+    }
+
+    @GetMapping("/calculate-points")
+    public ResponseEntity<Map<String, Object>> calculatePostingPoints(
+            @RequestParam LocalDate startDate,
+            @RequestParam LocalDate endDate) {
+        int months = jobService.calculateBillingMonths(startDate, endDate);
+        int totalPoints = months * JobService.POINTS_PER_MONTH;
+        return ResponseEntity.ok(Map.of(
+                "startDate", startDate,
+                "endDate", endDate,
+                "months", months,
+                "pointsPerMonth", JobService.POINTS_PER_MONTH,
+                "totalPoints", totalPoints
+        ));
     }
 
     @GetMapping("/employer/my-jobs")

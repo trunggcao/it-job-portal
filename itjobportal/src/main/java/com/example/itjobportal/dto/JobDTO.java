@@ -37,7 +37,6 @@ public class JobDTO {
     private Double salary;
 
     @NotBlank(message = "Job level must not be blank")
-    @Pattern(regexp = "^(INTERN|FRESHER|JUNIOR)$", message = "Job level must be INTERN, FRESHER, or JUNIOR")
     private String level;
 
     @NotBlank(message = "Job description must not be blank")
@@ -64,6 +63,9 @@ public class JobDTO {
 
     @NotBlank(message = "Job type must not be blank")
     private String typeJob;
+
+    private Integer pointsCharged;
+    private Integer remainingPoints;
 
     @JsonIgnore
     @AssertTrue(message = "End date must be on or after start date")
