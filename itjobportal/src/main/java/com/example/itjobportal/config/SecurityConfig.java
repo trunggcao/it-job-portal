@@ -33,7 +33,7 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/status","/health","/login","/activate","/register").permitAll()
+                        .requestMatchers("/status","/health","/login","/activate","/register","/blogs").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/jobs", "/jobs/*").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/companies", "/companies/*").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/jobs", "/companies").hasRole("EMPLOYER")
