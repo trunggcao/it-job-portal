@@ -1,12 +1,12 @@
 package com.example.itjobportal.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -55,6 +55,9 @@ public class JobDTO {
 
     @NotEmpty(message = "Skills list must not be empty")
     private List<SkillDTO> skills;
+
+    @JsonAlias({"other_skill", "other_skills"})
+    private List<@Size(max = 100, message = "Other skill name must not exceed 100 characters") String> otherSkills;
 
     private LocalDateTime createdAt;
     private LocalDateTime updateAt;

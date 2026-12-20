@@ -30,8 +30,16 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -47,7 +55,7 @@ public class JobService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
 
-    public Job toEntity(JobDTO jobDTO, Company company, List<Skill> skills) {
+    public Job toEntity(JobDTO jobDTO, Company company, List<Skill> skills, List<String> otherSkills) {
         return Job.builder()
                 .id(jobDTO.getId())
                 .name(jobDTO.getName())
@@ -60,6 +68,7 @@ public class JobService {
                 .isActive(jobDTO.isActive())
                 .company(company)
                 .skills(skills)
+                .otherSkills(otherSkills)
                 .typeJob(ETypeJob.valueOf(jobDTO.getTypeJob()))
                 .requirement(jobDTO.getRequirement())
                 .build();
@@ -89,12 +98,13 @@ public class JobService {
                 .companyName(job.getCompany().getCompanyName())
 
                 //skills
-                .skills(job.getSkills().stream()
+                .skills(job.getSkills() == null ? new ArrayList<>() : job.getSkills().stream()
                         .map(skill -> SkillDTO.builder()
                                 .id(skill.getId())
                                 .name(skill.getName())
                                 .build())
                         .toList())
+                .otherSkills(job.getOtherSkills() == null ? new ArrayList<>() : new ArrayList<>(job.getOtherSkills()))
                 .build();
     }
 
@@ -115,13 +125,10 @@ public class JobService {
         Company company = companyRepository.findByEmployerId(currentUser.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company is not found"));
 
-        List<Long> skillIds = jobDTO.getSkills().stream()
-                .map(SkillDTO::getId)
-                .toList();
+        List<Skill> skills = resolveSkillsFromDTO(jobDTO);
+        List<String> otherSkills = normalizeOtherSkills(jobDTO.getOtherSkills(), skills);
 
-        List<Skill> skills = skilllRepository.findAllById(skillIds);
-
-        Job job = toEntity(jobDTO, company, skills);
+        Job job = toEntity(jobDTO, company, skills, otherSkills);
         // New jobs always start as PENDING (isActive = false) until approved by Admin.
         job.setActive(false);
         job.setStatus(EJobStatus.PENDING);
@@ -161,11 +168,8 @@ public class JobService {
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company is not found"))
                 : existingJob.getCompany();
 
-        List<Long> skillIds = jobDTO.getSkills().stream()
-                .map(SkillDTO::getId)
-                .toList();
-
-        List<Skill> skills = skilllRepository.findAllById(skillIds);
+        List<Skill> skills = resolveSkillsFromDTO(jobDTO);
+        List<String> otherSkills = normalizeOtherSkills(jobDTO.getOtherSkills(), skills);
 
         existingJob.setName(jobDTO.getName());
         existingJob.setLocation(jobDTO.getLocation());
@@ -176,6 +180,7 @@ public class JobService {
         existingJob.setEndDate(jobDTO.getEndDate());
         existingJob.setCompany(company);
         existingJob.setSkills(skills);
+        existingJob.setOtherSkills(otherSkills);
         // new update
         existingJob.setRequirement(jobDTO.getRequirement());
         existingJob.setTypeJob(ETypeJob.valueOf(jobDTO.getTypeJob()));
@@ -189,17 +194,58 @@ public class JobService {
         return response;
     }
 
+    private List<Skill> resolveSkillsFromDTO(JobDTO jobDTO) {
+        if (jobDTO.getSkills() == null || jobDTO.getSkills().isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<Long> skillIds = jobDTO.getSkills().stream()
+                .map(SkillDTO::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (skillIds.isEmpty()) {
+            return new ArrayList<>();
+        }
+        return new ArrayList<>(skilllRepository.findAllById(skillIds));
+    }
+
+    private List<String> normalizeOtherSkills(List<String> otherSkills, List<Skill> existingSkills) {
+        if (otherSkills == null || otherSkills.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Set<String> selectedNamesLower = existingSkills.stream()
+                .map(Skill::getName)
+                .filter(Objects::nonNull)
+                .map(name -> name.trim().toLowerCase())
+                .collect(Collectors.toSet());
+
+        Map<String, String> uniqueNames = new LinkedHashMap<>();
+        for (String raw : otherSkills) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String trimmed = raw.trim();
+            String lower = trimmed.toLowerCase();
+            if (!selectedNamesLower.contains(lower)) {
+                uniqueNames.putIfAbsent(lower, trimmed);
+            }
+        }
+        return new ArrayList<>(uniqueNames.values());
+    }
+
     private void syncStatusOnUpdate(Job job) {
         EJobStatus currentStatus = resolveJobStatus(job);
-        if (job.getStatus() == EJobStatus.CLOSED) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot approve a closed job");
-        }
         if (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now())) {
             job.setStatus(EJobStatus.EXPIRED);
             job.setActive(false);
             return;
         }
-        if (currentStatus == EJobStatus.REJECTED || currentStatus == EJobStatus.EXPIRED) {
+        if (currentStatus == EJobStatus.CLOSED) {
+            job.setStatus(EJobStatus.CLOSED);
+            job.setActive(false);
+            return;
+        }
+        if (currentStatus == EJobStatus.REJECTED || currentStatus == EJobStatus.EXPIRED
+                || (job.getOtherSkills() != null && !job.getOtherSkills().isEmpty())) {
             job.setStatus(EJobStatus.PENDING);
             job.setActive(false);
         } else {
@@ -263,9 +309,6 @@ public class JobService {
         if (job.getStatus() != null) {
             return job.getStatus();
         }
-        if (job.getStatus() == EJobStatus.CLOSED) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot approve a closed job");
-        }
         if (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now())) {
             return EJobStatus.EXPIRED;
         }
@@ -291,6 +334,7 @@ public class JobService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot approve an expired job");
         }
         boolean wasOpen = job.getStatus() == EJobStatus.OPEN && job.isActive();
+        promoteOtherSkills(job);
         job.setStatus(EJobStatus.OPEN);
         job.setActive(true);
         Job savedJob = jobRepository.save(job);
@@ -298,6 +342,49 @@ public class JobService {
             notificationService.notifyEmployerOnJobModeration(savedJob, true, null);
         }
         return toDTO(savedJob);
+    }
+
+    private void promoteOtherSkills(Job job) {
+        List<String> otherSkills = job.getOtherSkills();
+        if (otherSkills == null || otherSkills.isEmpty()) {
+            return;
+        }
+
+        List<Skill> jobSkills = job.getSkills() != null
+                ? new ArrayList<>(job.getSkills())
+                : new ArrayList<>();
+
+        Set<Long> attachedSkillIds = jobSkills.stream()
+                .map(Skill::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<String, Skill> newlyCreatedByLowerName = new HashMap<>();
+
+        for (String rawName : otherSkills) {
+            if (rawName == null || rawName.isBlank()) {
+                continue;
+            }
+            String trimmedName = rawName.trim();
+            String lowerKey = trimmedName.toLowerCase();
+
+            Skill skill = newlyCreatedByLowerName.get(lowerKey);
+            if (skill == null) {
+                skill = skilllRepository.findFirstByNameIgnoreCase(trimmedName)
+                        .orElseGet(() -> {
+                            Skill created = skilllRepository.save(Skill.builder().name(trimmedName).build());
+                            newlyCreatedByLowerName.put(lowerKey, created);
+                            return created;
+                        });
+            }
+
+            if (attachedSkillIds.add(skill.getId())) {
+                jobSkills.add(skill);
+            }
+        }
+
+        job.setSkills(jobSkills);
+        job.getOtherSkills().clear();
     }
 
     @Transactional
@@ -422,11 +509,13 @@ public class JobService {
                 .orElseThrow(() -> new RuntimeException("Job with id:" + id + " is not found"));
     }
 
+    @Transactional(readOnly = true)
     public JobDTO getById(Long id) {
         Job job = findById(id);
         return toDTO(job);
     }
 
+    @Transactional(readOnly = true)
     public List<JobDTO> getJobByCurrentEmployer() {
         User currentUser = userService.getCurrentUser();
         if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
@@ -442,6 +531,7 @@ public class JobService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public List<JobDTO> getJobByCompanyId(Long id){
         List<Job> jobs = jobRepository.findByCompanyId(id);
         return jobs.stream()

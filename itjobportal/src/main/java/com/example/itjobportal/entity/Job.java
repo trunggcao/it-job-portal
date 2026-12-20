@@ -13,6 +13,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 @Entity
@@ -61,6 +62,15 @@ public class Job {
     @JoinTable(name = "job_skill",joinColumns = @JoinColumn(name = "job_id"),
     inverseJoinColumns = @JoinColumn(name = "skill_id"))
     private List<Skill> skills;
+
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(
+            name = "tbl_job_other_skills",
+            joinColumns = @JoinColumn(name = "job_id")
+    )
+    @Column(name = "skill_name", length = 100)
+    @Builder.Default
+    private List<String> otherSkills = new ArrayList<>();
 
     @OneToMany(mappedBy = "job",fetch = FetchType.LAZY)
     List<Resume> resumes;
