@@ -52,6 +52,7 @@ public class JobDTO {
     private String status;
     private Long companyId;
     private String companyName;
+    private String companyLogoUrl;
 
     @NotEmpty(message = "Skills list must not be empty")
     private List<SkillDTO> skills;

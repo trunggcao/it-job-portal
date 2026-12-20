@@ -94,8 +94,9 @@ public class JobService {
                 .updateAt(job.getUpdatedAt())
 
                 // company
-                .companyId(job.getCompany().getId())
-                .companyName(job.getCompany().getCompanyName())
+                .companyId(job.getCompany() != null ? job.getCompany().getId() : null)
+                .companyName(job.getCompany() != null ? job.getCompany().getCompanyName() : null)
+                .companyLogoUrl(resolveCompanyLogoUrl(job.getCompany()))
 
                 //skills
                 .skills(job.getSkills() == null ? new ArrayList<>() : job.getSkills().stream()
@@ -106,6 +107,13 @@ public class JobService {
                         .toList())
                 .otherSkills(job.getOtherSkills() == null ? new ArrayList<>() : new ArrayList<>(job.getOtherSkills()))
                 .build();
+    }
+
+    private String resolveCompanyLogoUrl(Company company) {
+        if (company == null || company.getLogoUrl() == null || company.getLogoUrl().isBlank()) {
+            return null;
+        }
+        return company.getLogoUrl().trim();
     }
 
     @Transactional

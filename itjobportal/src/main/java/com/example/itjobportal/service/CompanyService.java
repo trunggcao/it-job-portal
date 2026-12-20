@@ -13,8 +13,11 @@ import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -24,6 +27,12 @@ public class CompanyService {
 
     private final CompanyRepository companyRepository;
     private final UserRepository userRepository;
+    private final UserService userService;
+    private final CloudinaryService cloudinaryService;
+
+    private String normalizeLogoUrl(String logoUrl) {
+        return (logoUrl == null || logoUrl.isBlank()) ? null : logoUrl.trim();
+    }
 
     public Company toEnity(CompanyDTO companyDTO, List<CompanyVerification> companyVerifications){
         Company company = Company.builder()
@@ -32,7 +41,7 @@ public class CompanyService {
                 .address(companyDTO.getAddress())
                 .description(companyDTO.getDescription())
                 .website(companyDTO.getWebsite())
-                .logoUrl(companyDTO.getLogoUrl())
+                .logoUrl(normalizeLogoUrl(companyDTO.getLogoUrl()))
                 .active(companyDTO.getActive() != null ? companyDTO.getActive() : false)
                 .companyVerifications(companyVerifications)
                 .createdAt(companyDTO.getCreatedAt())
@@ -52,7 +61,7 @@ public class CompanyService {
                 .address(company.getAddress())
                 .description(company.getDescription())
                 .website(company.getWebsite())
-                .logoUrl(company.getLogoUrl())
+                .logoUrl(normalizeLogoUrl(company.getLogoUrl()))
                 .active(company.isActive())
                 .employerId(company.getEmployer() != null ? company.getEmployer().getId() : null)
                 .createdAt(company.getCreatedAt())
@@ -76,23 +85,42 @@ public class CompanyService {
                 .build();
     }
 
+    @Transactional
     public CompanyDTO createCompany(CompanyDTO companyDTO){
-        if (companyDTO.getEmployerId() == null) {
-            throw new RuntimeException("Yêu cầu thông tin ID nhà tuyển dụng!");
-        }
-        User employer = userRepository.findById(companyDTO.getEmployerId())
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy tài khoản nhà tuyển dụng!"));
+        return createCompany(companyDTO, null);
+    }
+
+    @Transactional
+    public CompanyDTO createCompany(CompanyDTO companyDTO, MultipartFile logoFile){
+        User employer = resolveEmployerForCreate(companyDTO);
         if (employer.getRole() != EUserRole.ROLE_EMPLOYER) {
-            throw new RuntimeException("Tài khoản của bạn không có quyền đăng ký thông tin công ty!");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản của bạn không có quyền đăng ký thông tin công ty!");
         }
         if (employer.getCompany() != null) {
-            throw new RuntimeException("Mỗi tài khoản nhà tuyển dụng chỉ được phép quản lý duy nhất 1 công ty!");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mỗi tài khoản nhà tuyển dụng chỉ được phép quản lý duy nhất 1 công ty!");
         }
+
+        String logoUrl = normalizeLogoUrl(companyDTO.getLogoUrl());
+        if (logoFile != null && !logoFile.isEmpty()) {
+            logoUrl = cloudinaryService.uploadImage(logoFile, "company_logos");
+        } else if (logoFile != null && logoFile.getOriginalFilename() != null && !logoFile.getOriginalFilename().isBlank()) {
+            cloudinaryService.validateImageFile(logoFile);
+        }
+
         Company newCompany = toEnity(companyDTO,new java.util.ArrayList<>());
         newCompany.setEmployer(employer);
+        newCompany.setLogoUrl(logoUrl);
         newCompany = companyRepository.save(newCompany);
 
         return toDTO(newCompany);
+    }
+
+    private User resolveEmployerForCreate(CompanyDTO companyDTO) {
+        if (companyDTO.getEmployerId() != null) {
+            return userRepository.findById(companyDTO.getEmployerId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản nhà tuyển dụng!"));
+        }
+        return userService.getCurrentUser();
     }
 
     @Transactional(readOnly = true)
@@ -115,7 +143,7 @@ public class CompanyService {
         existingCompany.setCompanyName(companyDTO.getCompanyName());
         existingCompany.setAddress(companyDTO.getAddress());
         existingCompany.setWebsite(companyDTO.getWebsite());
-        existingCompany.setLogoUrl(companyDTO.getLogoUrl());
+        existingCompany.setLogoUrl(normalizeLogoUrl(companyDTO.getLogoUrl()));
         existingCompany.setDescription(companyDTO.getDescription());
 
         existingCompany = companyRepository.save(existingCompany);

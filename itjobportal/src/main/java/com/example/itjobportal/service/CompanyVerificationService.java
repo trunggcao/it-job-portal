@@ -16,14 +16,12 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class CompanyVerificationService {
 
     private static final int MAX_LICENSE_IMAGES = 10;
-    private static final Set<String> ALLOWED_IMAGE_EXTENSIONS = Set.of(".jpg", ".jpeg", ".png", ".webp", ".gif");
 
     private final CompanyVerificationRepository companyVerificationRepository;
     private final CompanyRepository companyRepository;
@@ -173,29 +171,7 @@ public class CompanyVerificationService {
             );
         }
         for (MultipartFile file : files) {
-            if (file == null || file.isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uploaded image file must not be empty");
-            }
-            String contentType = file.getContentType();
-            String filename = file.getOriginalFilename();
-            boolean hasFilename = filename != null && !filename.isBlank();
-            boolean isImageContentType = contentType != null && contentType.toLowerCase().startsWith("image/");
-            boolean isOctetStream = "application/octet-stream".equalsIgnoreCase(contentType);
-            boolean hasAllowedExtension = hasFilename && ALLOWED_IMAGE_EXTENSIONS.stream()
-                    .anyMatch(ext -> filename.toLowerCase().endsWith(ext));
-
-            if (hasFilename && !hasAllowedExtension) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "Only image files (JPG, JPEG, PNG, WEBP, GIF) are allowed"
-                );
-            }
-            if (!isImageContentType && !(hasAllowedExtension && (contentType == null || isOctetStream))) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "Only image files (JPG, JPEG, PNG, WEBP, GIF) are allowed"
-                );
-            }
+            cloudinaryService.validateImageFile(file);
         }
     }
 
