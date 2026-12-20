@@ -30,6 +30,7 @@ public class CandidateProfileService {
     private final UserRepository userRepository;
     private final SkilllRepository skillRepository;
     private final ProfileUnlockRepository profileUnlockRepository;
+    private final ProjectService projectService;
 
     public CandidateProfile toEntity(CandidateProfileDTO dto, User user,
                                      List<Skill> skills, List<Project> projects){
@@ -53,12 +54,7 @@ public class CandidateProfileService {
                         .toList();
         List<ProjectDTO> projectDTOs = enity.getProjects() == null ? new ArrayList<>() :
                 enity.getProjects().stream()
-                        .map(p -> ProjectDTO.builder()
-                                .projectName(p.getProjectName())
-                                .startDate(p.getStartDate())
-                                .endDate(p.getEndDate())
-                                .description(p.getDescription())
-                                .build())
+                        .map(project -> projectService.toDTO(project, true))
                         .toList();
         return CandidateProfileDTO.builder()
                 .id(enity.getId())
@@ -86,15 +82,10 @@ public class CandidateProfileService {
 
         User user = profile.getUser();
 
-        // Danh sách dự án luôn công khai để thu hút nhà tuyển dụng xem năng lực trước
+        // Dự án hiển thị để thu hút nhà tuyển dụng, nhưng linkProjects bị che mờ nếu chưa unlock
         List<ProjectDTO> projectDTOs = profile.getProjects() == null ? new ArrayList<>() :
                 profile.getProjects().stream()
-                        .map(p -> ProjectDTO.builder()
-                                .projectName(p.getProjectName())
-                                .startDate(p.getStartDate())
-                                .endDate(p.getEndDate())
-                                .description(p.getDescription())
-                                .build())
+                        .map(project -> projectService.toDTO(project, isUnlocked))
                         .toList();
 
         return CandidateSearchResponseDTO.builder()

@@ -49,24 +49,12 @@ public class ProjectController {
 
     @GetMapping("/user/{userId}")
     public ResponseEntity<List<ProjectDTO>> getProjectsByUserId(@PathVariable Long userId) {
-        List<Project> projects = projectService.getProjectsByUserId(userId);
-
-        List<ProjectDTO> projectDTOs = projects.stream()
-                .map(projectService::toDTO)
-                .toList();
-
-        return ResponseEntity.ok(projectDTOs);
+        return ResponseEntity.ok(projectService.getProjectDTOsForViewerByUserId(userId));
     }
 
     @GetMapping("/details/{profileId}")
     public ResponseEntity<List<ProjectDTO>> getProjectsByProfileId(@PathVariable Long profileId) {
-        List<Project> projects = projectService.getProjectsByProfileId(profileId);
-
-        List<ProjectDTO> projectDTOs = projects.stream()
-                .map(projectService::toDTO)
-                .toList();
-
-        return ResponseEntity.ok(projectDTOs);
+        return ResponseEntity.ok(projectService.getProjectDTOsForViewerByProfileId(profileId));
     }
 
 }
