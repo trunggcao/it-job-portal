@@ -49,6 +49,7 @@ public class JobDTO {
     private LocalDate endDate;
 
     private boolean isActive;
+    private String status;
     private Long companyId;
     private String companyName;
 

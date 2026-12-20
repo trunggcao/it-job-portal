@@ -47,6 +47,11 @@ public class JobController {
         JobDTO jobUpdated = jobService.updateJob(id, jobDTO);
         return ResponseEntity.status(HttpStatus.OK).body(jobUpdated);
     }
+
+    @RequestMapping(value = "/{id}/close", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public ResponseEntity<JobDTO> closeJob(@PathVariable Long id) {
+        return ResponseEntity.ok(jobService.closeJob(id));
+    }
     @GetMapping("/{id}")
     public  ResponseEntity<JobDTO> getJobById(@PathVariable Long id){
         JobDTO job = jobService.getById(id);

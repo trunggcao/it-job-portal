@@ -8,6 +8,7 @@ import com.example.itjobportal.entity.Job;
 import com.example.itjobportal.entity.Skill;
 import com.example.itjobportal.entity.User;
 import com.example.itjobportal.enums.EJobLevel;
+import com.example.itjobportal.enums.EJobStatus;
 import com.example.itjobportal.enums.ETypeJob;
 import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.exception.InsufficientPointsException;
@@ -44,6 +45,7 @@ public class JobService {
     private final SkilllRepository skilllRepository;
     private final UserService userService;
     private final UserRepository userRepository;
+    private final NotificationService notificationService;
 
     public Job toEntity(JobDTO jobDTO, Company company, List<Skill> skills) {
         return Job.builder()
@@ -74,6 +76,7 @@ public class JobService {
                 .startDate(job.getStartDate())
                 .endDate(job.getEndDate())
                 .isActive(job.isActive())
+                .status(resolveJobStatus(job).name())
 
                 // update job
                 .typeJob(job.getTypeJob().name())
@@ -119,6 +122,9 @@ public class JobService {
         List<Skill> skills = skilllRepository.findAllById(skillIds);
 
         Job job = toEntity(jobDTO, company, skills);
+        // New jobs always start as PENDING (isActive = false) until approved by Admin.
+        job.setActive(false);
+        job.setStatus(EJobStatus.PENDING);
         Job savedJob = jobRepository.save(job);
 
         JobDTO response = toDTO(savedJob);
@@ -173,6 +179,7 @@ public class JobService {
         // new update
         existingJob.setRequirement(jobDTO.getRequirement());
         existingJob.setTypeJob(ETypeJob.valueOf(jobDTO.getTypeJob()));
+        syncStatusOnUpdate(existingJob);
 
         Job updateJob = jobRepository.save(existingJob);
 
@@ -180,6 +187,25 @@ public class JobService {
         response.setPointsCharged(extraPoints);
         response.setRemainingPoints(remainingPoints);
         return response;
+    }
+
+    private void syncStatusOnUpdate(Job job) {
+        EJobStatus currentStatus = resolveJobStatus(job);
+        if (job.getStatus() == EJobStatus.CLOSED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot approve a closed job");
+        }
+        if (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now())) {
+            job.setStatus(EJobStatus.EXPIRED);
+            job.setActive(false);
+            return;
+        }
+        if (currentStatus == EJobStatus.REJECTED || currentStatus == EJobStatus.EXPIRED) {
+            job.setStatus(EJobStatus.PENDING);
+            job.setActive(false);
+        } else {
+            job.setStatus(currentStatus);
+            job.setActive(currentStatus == EJobStatus.OPEN);
+        }
     }
 
     /**
@@ -233,6 +259,94 @@ public class JobService {
         return PageResponse.from(jobPage.map(this::toDTO));
     }
 
+    private EJobStatus resolveJobStatus(Job job) {
+        if (job.getStatus() != null) {
+            return job.getStatus();
+        }
+        if (job.getStatus() == EJobStatus.CLOSED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot approve a closed job");
+        }
+        if (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now())) {
+            return EJobStatus.EXPIRED;
+        }
+        return job.isActive() ? EJobStatus.OPEN : EJobStatus.PENDING;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<JobDTO> getJobsForAdmin(String status, Boolean isActive, int page, int size) {
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        EJobStatus jobStatus = parseEnum(EJobStatus.class, status, "status");
+        Page<Job> jobPage = jobRepository.findAllJobsForAdmin(jobStatus, isActive, pageable);
+        return PageResponse.from(jobPage.map(this::toDTO));
+    }
+
+    @Transactional
+    public JobDTO approveJob(Long id) {
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
+        if (job.getStatus() == EJobStatus.CLOSED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot approve a closed job");
+        }
+        if (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot approve an expired job");
+        }
+        boolean wasOpen = job.getStatus() == EJobStatus.OPEN && job.isActive();
+        job.setStatus(EJobStatus.OPEN);
+        job.setActive(true);
+        Job savedJob = jobRepository.save(job);
+        if (!wasOpen) {
+            notificationService.notifyEmployerOnJobModeration(savedJob, true, null);
+        }
+        return toDTO(savedJob);
+    }
+
+    @Transactional
+    public JobDTO rejectJob(Long id, String rejectReason) {
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
+        job.setStatus(EJobStatus.REJECTED);
+        job.setActive(false);
+        Job savedJob = jobRepository.save(job);
+        notificationService.notifyEmployerOnJobModeration(savedJob, false, rejectReason);
+        return toDTO(savedJob);
+    }
+
+    /**
+     * Allows the owning employer to close a job early before its scheduled endDate.
+     */
+    @Transactional
+    public JobDTO closeJob(Long id) {
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employer can close job");
+        }
+
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
+
+        User owner = job.getCompany() != null ? job.getCompany().getEmployer() : null;
+        if (owner == null || !owner.getId().equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to close this job");
+        }
+
+        EJobStatus currentStatus = resolveJobStatus(job);
+        if (currentStatus == EJobStatus.EXPIRED
+                || (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot close an expired job");
+        }
+        if (currentStatus == EJobStatus.REJECTED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot close a rejected job");
+        }
+        if (currentStatus == EJobStatus.CLOSED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job is already closed");
+        }
+
+        job.setStatus(EJobStatus.CLOSED);
+        job.setActive(false);
+        Job savedJob = jobRepository.save(job);
+        return toDTO(savedJob);
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<JobDTO> getActiveJobs(int page, int size) {
         Pageable pageable = PageResponse.buildPageable(page, size);
@@ -241,15 +355,18 @@ public class JobService {
     }
 
     /**
-     * Automatically marks active jobs whose endDate has passed as inactive.
+     * Backfills missing job statuses on legacy rows and marks past-endDate jobs as EXPIRED.
      */
     @EventListener(ApplicationReadyEvent.class)
     @Scheduled(cron = "0 0 * * * *")
     @Transactional
     public void deactivateExpiredJobs() {
-        int updatedCount = jobRepository.deactivateExpiredJobs(LocalDate.now());
+        LocalDate today = LocalDate.now();
+        jobRepository.backfillOpenStatus(today);
+        jobRepository.backfillPendingStatus(today);
+        int updatedCount = jobRepository.expirePastEndDateJobs(today);
         if (updatedCount > 0) {
-            log.info("Deactivated {} expired job(s)", updatedCount);
+            log.info("Marked {} expired job(s) as EXPIRED (isActive=false)", updatedCount);
         }
     }
 

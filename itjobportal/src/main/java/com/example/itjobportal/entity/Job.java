@@ -1,6 +1,7 @@
 package com.example.itjobportal.entity;
 
 import com.example.itjobportal.enums.EJobLevel;
+import com.example.itjobportal.enums.EJobStatus;
 import com.example.itjobportal.enums.ETypeJob;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -36,6 +37,10 @@ public class Job {
     private LocalDate startDate;
     private LocalDate endDate;
     private boolean isActive;
+
+    @Enumerated(EnumType.STRING)
+    @Column(columnDefinition = "VARCHAR(32)")
+    private EJobStatus status;
 
     @Enumerated(EnumType.STRING)
     @Column(columnDefinition = "VARCHAR(32)")

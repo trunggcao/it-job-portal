@@ -5,6 +5,7 @@ import com.example.itjobportal.entity.Company;
 import com.example.itjobportal.entity.Job;
 import com.example.itjobportal.entity.Resume;
 import com.example.itjobportal.entity.User;
+import com.example.itjobportal.enums.EJobStatus;
 import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.enums.Estatus;
 import com.example.itjobportal.repository.ResumeRepository;
@@ -94,8 +95,15 @@ public class ResumeService {
     }
 
     private void validateJobOpenForApplication(Job job) {
-        if (!job.isActive() || (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now()))) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job is not active");
+        if (job.getStatus() == EJobStatus.EXPIRED
+                || (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job has expired");
+        }
+        if (job.getStatus() == EJobStatus.CLOSED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job has been closed by the employer");
+        }
+        if ((job.getStatus() != null && job.getStatus() != EJobStatus.OPEN) || !job.isActive()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job is not open for applications");
         }
     }
 

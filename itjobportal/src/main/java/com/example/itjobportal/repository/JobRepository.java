@@ -3,6 +3,7 @@ package com.example.itjobportal.repository;
 import com.example.itjobportal.entity.Company;
 import com.example.itjobportal.entity.Job;
 import com.example.itjobportal.enums.EJobLevel;
+import com.example.itjobportal.enums.EJobStatus;
 import com.example.itjobportal.enums.ETypeJob;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -27,9 +28,25 @@ public interface JobRepository extends JpaRepository<Job, Long> {
 
     @Query(
             value = "SELECT j FROM Job j JOIN FETCH j.company c " +
-                    "WHERE j.isActive = true AND (j.endDate IS NULL OR j.endDate >= :today)",
+                    "WHERE (:status IS NULL OR j.status = :status) " +
+                    "AND (:isActive IS NULL OR j.isActive = :isActive)",
             countQuery = "SELECT COUNT(j) FROM Job j JOIN j.company c " +
-                    "WHERE j.isActive = true AND (j.endDate IS NULL OR j.endDate >= :today)"
+                    "WHERE (:status IS NULL OR j.status = :status) " +
+                    "AND (:isActive IS NULL OR j.isActive = :isActive)"
+    )
+    Page<Job> findAllJobsForAdmin(@Param("status") EJobStatus status,
+                                  @Param("isActive") Boolean isActive,
+                                  Pageable pageable);
+
+    @Query(
+            value = "SELECT j FROM Job j JOIN FETCH j.company c " +
+                    "WHERE j.isActive = true " +
+                    "AND j.status = com.example.itjobportal.enums.EJobStatus.OPEN " +
+                    "AND (j.endDate IS NULL OR j.endDate >= :today)",
+            countQuery = "SELECT COUNT(j) FROM Job j JOIN j.company c " +
+                    "WHERE j.isActive = true " +
+                    "AND j.status = com.example.itjobportal.enums.EJobStatus.OPEN " +
+                    "AND (j.endDate IS NULL OR j.endDate >= :today)"
     )
     Page<Job> findActiveJobs(@Param("today") LocalDate today, Pageable pageable);
 
@@ -37,6 +54,7 @@ public interface JobRepository extends JpaRepository<Job, Long> {
             value = "SELECT j FROM Job j " +
                     "JOIN FETCH j.company c " +
                     "WHERE j.isActive = true " +
+                    "AND j.status = com.example.itjobportal.enums.EJobStatus.OPEN " +
                     "AND (j.endDate IS NULL OR j.endDate >= :today) " +
                     "AND (:name IS NULL OR LOWER(j.name) LIKE LOWER(CONCAT('%', :name, '%'))) " +
                     "AND (:location IS NULL OR LOWER(j.location) LIKE LOWER(CONCAT('%', :location, '%'))) " +
@@ -45,6 +63,7 @@ public interface JobRepository extends JpaRepository<Job, Long> {
             countQuery = "SELECT COUNT(j) FROM Job j " +
                     "JOIN j.company c " +
                     "WHERE j.isActive = true " +
+                    "AND j.status = com.example.itjobportal.enums.EJobStatus.OPEN " +
                     "AND (j.endDate IS NULL OR j.endDate >= :today) " +
                     "AND (:name IS NULL OR LOWER(j.name) LIKE LOWER(CONCAT('%', :name, '%'))) " +
                     "AND (:location IS NULL OR LOWER(j.location) LIKE LOWER(CONCAT('%', :location, '%'))) " +
@@ -59,6 +78,18 @@ public interface JobRepository extends JpaRepository<Job, Long> {
                          Pageable pageable);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE Job j SET j.isActive = false WHERE j.isActive = true AND j.endDate < :today")
-    int deactivateExpiredJobs(@Param("today") LocalDate today);
+    @Query("UPDATE Job j SET j.status = com.example.itjobportal.enums.EJobStatus.OPEN " +
+            "WHERE j.status IS NULL AND j.isActive = true AND (j.endDate IS NULL OR j.endDate >= :today)")
+    int backfillOpenStatus(@Param("today") LocalDate today);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Job j SET j.status = com.example.itjobportal.enums.EJobStatus.PENDING " +
+            "WHERE j.status IS NULL AND j.isActive = false AND (j.endDate IS NULL OR j.endDate >= :today)")
+    int backfillPendingStatus(@Param("today") LocalDate today);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Job j SET j.isActive = false, j.status = com.example.itjobportal.enums.EJobStatus.EXPIRED " +
+            "WHERE j.endDate < :today " +
+            "AND (j.status IS NULL OR j.status IN (com.example.itjobportal.enums.EJobStatus.OPEN, com.example.itjobportal.enums.EJobStatus.PENDING) OR j.isActive = true)")
+    int expirePastEndDateJobs(@Param("today") LocalDate today);
 }
