@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 public interface JobRepository extends JpaRepository<Job, Long> {
@@ -92,4 +93,13 @@ public interface JobRepository extends JpaRepository<Job, Long> {
             "WHERE j.endDate < :today " +
             "AND (j.status IS NULL OR j.status IN (com.example.itjobportal.enums.EJobStatus.OPEN, com.example.itjobportal.enums.EJobStatus.PENDING) OR j.isActive = true)")
     int expirePastEndDateJobs(@Param("today") LocalDate today);
+
+    @Query("SELECT j.company.id, COUNT(j) FROM Job j " +
+            "WHERE j.company.id IN :companyIds " +
+            "AND j.isActive = true " +
+            "AND j.status = com.example.itjobportal.enums.EJobStatus.OPEN " +
+            "AND (j.endDate IS NULL OR j.endDate >= :today) " +
+            "GROUP BY j.company.id")
+    List<Object[]> countActiveJobsByCompanyIds(@Param("companyIds") Collection<Long> companyIds,
+                                               @Param("today") LocalDate today);
 }

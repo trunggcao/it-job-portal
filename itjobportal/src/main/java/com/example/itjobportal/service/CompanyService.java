@@ -9,6 +9,7 @@ import com.example.itjobportal.entity.CompanyVerification;
 import com.example.itjobportal.entity.User;
 import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.repository.CompanyRepository;
+import com.example.itjobportal.repository.JobRepository;
 import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -19,7 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -27,6 +33,7 @@ public class CompanyService {
 
     private final CompanyRepository companyRepository;
     private final UserRepository userRepository;
+    private final JobRepository jobRepository;
     private final UserService userService;
     private final CloudinaryService cloudinaryService;
 
@@ -55,6 +62,10 @@ public class CompanyService {
     }
 
     public CompanyDTO toDTO(Company company){
+        return toDTO(company, 0L);
+    }
+
+    public CompanyDTO toDTO(Company company, Long activeJobCount){
         return CompanyDTO.builder()
                 .id(company.getId())
                 .companyName(company.getCompanyName())
@@ -63,6 +74,7 @@ public class CompanyService {
                 .website(company.getWebsite())
                 .logoUrl(normalizeLogoUrl(company.getLogoUrl()))
                 .active(company.isActive())
+                .activeJobCount(activeJobCount != null ? activeJobCount : 0L)
                 .employerId(company.getEmployer() != null ? company.getEmployer().getId() : null)
                 .createdAt(company.getCreatedAt())
                 .updatedAt(company.getUpdatedAt())
@@ -127,16 +139,17 @@ public class CompanyService {
     public PageResponse<CompanyDTO> getAllCompanies(int page, int size) {
         Pageable pageable = PageResponse.buildPageable(page, size);
         Page<Company> companies = companyRepository.findAll(pageable);
-        return PageResponse.from(companies.map(this::toDTO));
+        return mapCompanyPage(companies);
     }
 
     @Transactional(readOnly = true)
     public CompanyDTO getCompanyById(Long companyId){
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(()-> new RuntimeException("Company not found")) ;
-        return toDTO(company);
+        return toDTO(company, fetchActiveJobCount(company));
     }
 
+    @Transactional
     public CompanyDTO updateCompany(Long companyId, CompanyDTO companyDTO){
         Company existingCompany = companyRepository.findById(companyId)
                 .orElseThrow(()-> new RuntimeException("Company not found")) ;
@@ -147,7 +160,7 @@ public class CompanyService {
         existingCompany.setDescription(companyDTO.getDescription());
 
         existingCompany = companyRepository.save(existingCompany);
-        return toDTO(existingCompany);
+        return toDTO(existingCompany, fetchActiveJobCount(existingCompany));
     }
 
     public void deleteCompany(Long companyId){
@@ -161,7 +174,40 @@ public class CompanyService {
         Pageable pageable = PageResponse.buildPageable(page, size);
         String normalizedKeyword = (keyword == null || keyword.isBlank()) ? null : keyword.trim();
         Page<Company> companies = companyRepository.searchByCompanyName(normalizedKeyword, pageable);
-        return PageResponse.from(companies.map(this::toDTO));
+        return mapCompanyPage(companies);
+    }
+
+    private PageResponse<CompanyDTO> mapCompanyPage(Page<Company> companies) {
+        Map<Long, Long> jobCounts = fetchActiveJobCounts(companies.getContent());
+        return PageResponse.from(companies.map(
+                company -> toDTO(company, jobCounts.getOrDefault(company.getId(), 0L))));
+    }
+
+    private Long fetchActiveJobCount(Company company) {
+        if (company == null || company.getId() == null) {
+            return 0L;
+        }
+        return fetchActiveJobCounts(List.of(company)).getOrDefault(company.getId(), 0L);
+    }
+
+    private Map<Long, Long> fetchActiveJobCounts(List<Company> companies) {
+        if (companies == null || companies.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> companyIds = companies.stream()
+                .map(Company::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (companyIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : jobRepository.countActiveJobsByCompanyIds(companyIds, LocalDate.now())) {
+            Long id = (Long) row[0];
+            Long count = ((Number) row[1]).longValue();
+            counts.put(id, count);
+        }
+        return counts;
     }
 
 

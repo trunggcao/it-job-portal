@@ -34,6 +34,7 @@ public class CompanyDTO {
     private String logoUrl;
     private Long employerId;
     private Boolean active;
+    private Long activeJobCount;
     private List<CompanyVerificationDTO> companyVerifications;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
