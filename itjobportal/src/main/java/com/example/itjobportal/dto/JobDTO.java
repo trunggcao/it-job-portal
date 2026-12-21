@@ -71,6 +71,7 @@ public class JobDTO {
 
     private Integer pointsCharged;
     private Integer remainingPoints;
+    private Long applicationCount;
 
     @JsonIgnore
     @AssertTrue(message = "End date must be on or after start date")

@@ -14,6 +14,7 @@ import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.exception.InsufficientPointsException;
 import com.example.itjobportal.repository.CompanyRepository;
 import com.example.itjobportal.repository.JobRepository;
+import com.example.itjobportal.repository.ResumeRepository;
 import com.example.itjobportal.repository.SkilllRepository;
 import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,7 @@ public class JobService {
     private final JobRepository jobRepository;
     private final CompanyRepository companyRepository;
     private final SkilllRepository skilllRepository;
+    private final ResumeRepository resumeRepository;
     private final UserService userService;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
@@ -75,6 +77,10 @@ public class JobService {
     }
 
     public JobDTO toDTO(Job job) {
+        return toDTO(job, 0L);
+    }
+
+    public JobDTO toDTO(Job job, Long applicationCount) {
         return JobDTO.builder()
                 .id(job.getId())
                 .name(job.getName())
@@ -86,6 +92,7 @@ public class JobService {
                 .endDate(job.getEndDate())
                 .isActive(job.isActive())
                 .status(resolveJobStatus(job).name())
+                .applicationCount(applicationCount != null ? applicationCount : 0L)
 
                 // update job
                 .typeJob(job.getTypeJob().name())
@@ -196,7 +203,7 @@ public class JobService {
 
         Job updateJob = jobRepository.save(existingJob);
 
-        JobDTO response = toDTO(updateJob);
+        JobDTO response = toDTO(updateJob, fetchApplicationCount(updateJob));
         response.setPointsCharged(extraPoints);
         response.setRemainingPoints(remainingPoints);
         return response;
@@ -310,7 +317,7 @@ public class JobService {
     public PageResponse<JobDTO> getAllJob(int page, int size) {
         Pageable pageable = PageResponse.buildPageable(page, size);
         Page<Job> jobPage = jobRepository.findAllJobs(pageable);
-        return PageResponse.from(jobPage.map(this::toDTO));
+        return mapJobPage(jobPage);
     }
 
     private EJobStatus resolveJobStatus(Job job) {
@@ -328,7 +335,7 @@ public class JobService {
         Pageable pageable = PageResponse.buildPageable(page, size);
         EJobStatus jobStatus = parseEnum(EJobStatus.class, status, "status");
         Page<Job> jobPage = jobRepository.findAllJobsForAdmin(jobStatus, isActive, pageable);
-        return PageResponse.from(jobPage.map(this::toDTO));
+        return mapJobPage(jobPage);
     }
 
     @Transactional
@@ -349,7 +356,7 @@ public class JobService {
         if (!wasOpen) {
             notificationService.notifyEmployerOnJobModeration(savedJob, true, null);
         }
-        return toDTO(savedJob);
+        return toDTO(savedJob, fetchApplicationCount(savedJob));
     }
 
     private void promoteOtherSkills(Job job) {
@@ -403,7 +410,7 @@ public class JobService {
         job.setActive(false);
         Job savedJob = jobRepository.save(job);
         notificationService.notifyEmployerOnJobModeration(savedJob, false, rejectReason);
-        return toDTO(savedJob);
+        return toDTO(savedJob, fetchApplicationCount(savedJob));
     }
 
     /**
@@ -439,14 +446,14 @@ public class JobService {
         job.setStatus(EJobStatus.CLOSED);
         job.setActive(false);
         Job savedJob = jobRepository.save(job);
-        return toDTO(savedJob);
+        return toDTO(savedJob, fetchApplicationCount(savedJob));
     }
 
     @Transactional(readOnly = true)
     public PageResponse<JobDTO> getActiveJobs(int page, int size) {
         Pageable pageable = PageResponse.buildPageable(page, size);
         Page<Job> jobPage = jobRepository.findActiveJobs(LocalDate.now(), pageable);
-        return PageResponse.from(jobPage.map(this::toDTO));
+        return mapJobPage(jobPage);
     }
 
     /**
@@ -473,12 +480,10 @@ public class JobService {
         jobRepository.deleteById(id);
     }
 
+    @Transactional(readOnly = true)
     public List<JobDTO> findByName(String keyword) {
         List<Job> jobs = jobRepository.findByNameContainingIgnoreCase(keyword);
-
-        return jobs.stream()
-                .map(this::toDTO)
-                .toList();
+        return mapJobList(jobs);
     }
 
     @Transactional(readOnly = true)
@@ -491,7 +496,7 @@ public class JobService {
 
         Page<Job> jobPage = jobRepository.searchJobs(
                 normalizedName, normalizedLocation, jobLevel, jobType, LocalDate.now(), pageable);
-        return PageResponse.from(jobPage.map(this::toDTO));
+        return mapJobPage(jobPage);
     }
 
     private String normalizeFilter(String value) {
@@ -520,7 +525,7 @@ public class JobService {
     @Transactional(readOnly = true)
     public JobDTO getById(Long id) {
         Job job = findById(id);
-        return toDTO(job);
+        return toDTO(job, fetchApplicationCount(job));
     }
 
     @Transactional(readOnly = true)
@@ -534,16 +539,52 @@ public class JobService {
             return Collections.emptyList();
         }
         List<Job> jobs = jobRepository.findByCompany(myCompany);
-        return jobs.stream()
-                .map(this::toDTO)
-                .toList();
+        return mapJobList(jobs);
     }
 
     @Transactional(readOnly = true)
     public List<JobDTO> getJobByCompanyId(Long id){
         List<Job> jobs = jobRepository.findByCompanyId(id);
+        return mapJobList(jobs);
+    }
+
+    private PageResponse<JobDTO> mapJobPage(Page<Job> jobPage) {
+        Map<Long, Long> counts = fetchApplicationCounts(jobPage.getContent());
+        return PageResponse.from(jobPage.map(
+                job -> toDTO(job, counts.getOrDefault(job.getId(), 0L))));
+    }
+
+    private List<JobDTO> mapJobList(List<Job> jobs) {
+        Map<Long, Long> counts = fetchApplicationCounts(jobs);
         return jobs.stream()
-                .map(this::toDTO)
+                .map(job -> toDTO(job, counts.getOrDefault(job.getId(), 0L)))
                 .toList();
+    }
+
+    private Long fetchApplicationCount(Job job) {
+        if (job == null || job.getId() == null) {
+            return 0L;
+        }
+        return fetchApplicationCounts(List.of(job)).getOrDefault(job.getId(), 0L);
+    }
+
+    private Map<Long, Long> fetchApplicationCounts(List<Job> jobs) {
+        if (jobs == null || jobs.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> jobIds = jobs.stream()
+                .map(Job::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (jobIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : resumeRepository.countResumesByJobIds(jobIds)) {
+            Long jobId = (Long) row[0];
+            Long count = ((Number) row[1]).longValue();
+            counts.put(jobId, count);
+        }
+        return counts;
     }
 }
