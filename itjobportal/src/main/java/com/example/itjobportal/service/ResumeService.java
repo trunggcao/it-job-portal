@@ -1,5 +1,6 @@
 package com.example.itjobportal.service;
 
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.ResumeDTO;
 import com.example.itjobportal.entity.Company;
 import com.example.itjobportal.entity.Job;
@@ -10,6 +11,8 @@ import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.enums.Estatus;
 import com.example.itjobportal.repository.ResumeRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -261,21 +264,23 @@ public class ResumeService {
         return toDTO(updatedResume);
     }
 
-    public List<ResumeDTO> getAllByJobId(Long id){
+    @Transactional(readOnly = true)
+    public PageResponse<ResumeDTO> getAllByJobId(Long id, int page, int size){
         Job job = jobService.findById(id);
         if (job == null){
             throw new RuntimeException("job with id: "+ id +" is not found");
         }
-        List<Resume> resumes = resumeRepository.findByJobId(id);
-        return resumes.stream()
-                .map(this::toDTO).toList();
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        Page<Resume> resumes = resumeRepository.findByJobId(id, pageable);
+        return PageResponse.from(resumes.map(this::toDTO));
     }
 
-    public List<ResumeDTO> getByCurrentUserId(){
+    @Transactional(readOnly = true)
+    public PageResponse<ResumeDTO> getByCurrentUserId(int page, int size){
         User currentUser = userService.getCurrentUser();
-        List<Resume> resumes = resumeRepository.findByUserId(currentUser.getId());
-        return resumes.stream()
-                .map(this::toDTO).toList();
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        Page<Resume> resumes = resumeRepository.findByUserId(currentUser.getId(), pageable);
+        return PageResponse.from(resumes.map(this::toDTO));
     }
 
 }

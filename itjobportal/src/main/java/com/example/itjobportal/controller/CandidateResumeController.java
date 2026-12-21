@@ -1,6 +1,7 @@
 package com.example.itjobportal.controller;
 
 
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.ResumeDTO;
 import com.example.itjobportal.service.ResumeService;
 import lombok.RequiredArgsConstructor;
@@ -9,8 +10,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-
-import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -44,8 +43,10 @@ public class CandidateResumeController {
     }
 
     @GetMapping("/my-apply")
-    public  ResponseEntity<List<ResumeDTO>> findByCurrentUserId(){
-        List<ResumeDTO> resumes = resumeService.getByCurrentUserId();
+    public ResponseEntity<PageResponse<ResumeDTO>> findByCurrentUserId(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size){
+        PageResponse<ResumeDTO> resumes = resumeService.getByCurrentUserId(page, size);
         return ResponseEntity.status(HttpStatus.OK).body(resumes);
     }
 }

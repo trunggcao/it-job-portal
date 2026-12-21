@@ -2,6 +2,7 @@ package com.example.itjobportal.service;
 
 import com.example.itjobportal.dto.CandidateProfileDTO;
 import com.example.itjobportal.dto.CandidateSearchResponseDTO;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.ProjectDTO;
 import com.example.itjobportal.dto.SkillDTO;
 import com.example.itjobportal.entity.*;
@@ -12,13 +13,17 @@ import com.example.itjobportal.repository.ProfileUnlockRepository;
 import com.example.itjobportal.repository.SkilllRepository;
 import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -140,29 +145,39 @@ public class CandidateProfileService {
     }
 
     // nhà tuyeen dung
-    public List<CandidateSearchResponseDTO> searchCandidatesForEmployer(Long employerId, String title, List<Long> skillIds,
-                                                                        Integer minYearsOfExperience) {
+    @Transactional(readOnly = true)
+    public PageResponse<CandidateSearchResponseDTO> searchCandidatesForEmployer(
+            Long employerId,
+            String title,
+            List<Long> skillIds,
+            Integer minYearsOfExperience,
+            int page,
+            int size) {
 
         userRepository.findById(employerId)
-                .orElseThrow(() -> new RuntimeException("Employer is not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employer is not found"));
 
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        String normalizedTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : null;
+        List<Long> normalizedSkillIds = (skillIds != null && !skillIds.isEmpty()) ? skillIds : null;
         Integer minExp = (minYearsOfExperience != null && minYearsOfExperience >= 0) ? minYearsOfExperience : 0;
 
-        List<CandidateProfile> profiles = candidateProfileRepository.searchCandidates(
-                (title != null && !title.trim().isEmpty()) ? title : null,
-                (skillIds != null && !skillIds.isEmpty()) ? skillIds : null,
-                minExp
+        Page<CandidateProfile> profilePage = candidateProfileRepository.searchCandidates(
+                normalizedTitle,
+                normalizedSkillIds,
+                minExp,
+                pageable
         );
 
-
-        return profiles.stream()
-                .map(profile -> {
-                    // Kiểm tra xem nhà tuyển dụng này đã unlock ứng viên này chưa
-                    boolean isUnlocked = profileUnlockRepository.existsByEmployerIdAndProfileId(employerId, profile.getId());
-                    // Gọi hàm toResponseDTO sẵn có để tự động che mờ nếu chưa unlock
-                    return toResponseDTO(profile, isUnlocked);
-                })
+        List<Long> profileIds = profilePage.getContent().stream()
+                .map(CandidateProfile::getId)
                 .toList();
+        Set<Long> unlockedIds = profileIds.isEmpty()
+                ? Collections.emptySet()
+                : profileUnlockRepository.findUnlockedProfileIds(employerId, profileIds);
+
+        return PageResponse.from(profilePage.map(
+                profile -> toResponseDTO(profile, unlockedIds.contains(profile.getId()))));
     }
 
     public CandidateSearchResponseDTO getCandidateProfileDetailForEmployer(Long employerId, Long profileId) {

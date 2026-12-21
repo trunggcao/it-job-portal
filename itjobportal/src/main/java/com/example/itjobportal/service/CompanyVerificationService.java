@@ -1,12 +1,15 @@
 package com.example.itjobportal.service;
 
 import com.example.itjobportal.dto.CompanyVerificationDTO;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.entity.Company;
 import com.example.itjobportal.entity.CompanyVerification;
 import com.example.itjobportal.enums.Estatus;
 import com.example.itjobportal.repository.CompanyRepository;
 import com.example.itjobportal.repository.CompanyVerificationRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -209,11 +212,10 @@ public class CompanyVerificationService {
     }
 
     @Transactional(readOnly = true)
-    public List<CompanyVerificationDTO> getAll(){
-        List<CompanyVerification> companyVerifications = companyVerificationRepository.findAll();
-        return companyVerifications.stream()
-                .map(this::toDTO)
-                .toList();
+    public PageResponse<CompanyVerificationDTO> getAll(int page, int size){
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        Page<CompanyVerification> companyVerifications = companyVerificationRepository.findAll(pageable);
+        return PageResponse.from(companyVerifications.map(this::toDTO));
     }
 
     @Transactional(readOnly = true)
