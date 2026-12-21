@@ -1,0 +1,122 @@
+name: Backend CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main", "dev_deploy", "develop" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  lint:
+    name: 1. Lint & Validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: itjobportal
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "maven"
+          cache-dependency-path: itjobportal/pom.xml
+
+      - name: Grant execute permission for mvnw
+        run: chmod +x mvnw
+
+      - name: Validate POM & Compile Check
+        run: ./mvnw validate test-compile -B
+
+  test:
+    name: 2. Test
+    needs: lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: itjobportal
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "maven"
+          cache-dependency-path: itjobportal/pom.xml
+
+      - name: Grant execute permission for mvnw
+        run: chmod +x mvnw
+
+      - name: Run Unit Tests
+        run: ./mvnw test -B
+
+  build:
+    name: 3. Build
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "maven"
+          cache-dependency-path: itjobportal/pom.xml
+
+      - name: Build Spring Boot JAR
+        working-directory: itjobportal
+        run: chmod +x mvnw && ./mvnw clean package -DskipTests -B
+
+      - name: Build Docker Image
+        run: docker build -t itjobportal-backend:${{ github.sha }} ./itjobportal
+
+      - name: Upload JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: itjobportal-jar
+          path: itjobportal/target/*.jar
+
+  scan:
+    name: 4. Scan
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy Vulnerability & Secret Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "itjobportal"
+          scanners: "vuln,secret"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+
+  deploy:
+    name: 5. Deploy
+    needs: scan
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Print Vietnam Timestamp
+        run: TZ='Asia/Ho_Chi_Minh' date '+%Y-%m-%d %H:%M:%S %Z'
+
+      - name: Deploy via Render Deploy Hook
+        env:
+          HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK_URL" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL is not configured yet. Skipping remote deploy trigger."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK_URL"
