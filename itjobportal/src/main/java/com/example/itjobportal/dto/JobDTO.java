@@ -1,12 +1,12 @@
 package com.example.itjobportal.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -37,7 +37,6 @@ public class JobDTO {
     private Double salary;
 
     @NotBlank(message = "Job level must not be blank")
-    @Pattern(regexp = "^(INTERN|FRESHER|JUNIOR)$", message = "Job level must be INTERN, FRESHER, or JUNIOR")
     private String level;
 
     @NotBlank(message = "Job description must not be blank")
@@ -50,11 +49,16 @@ public class JobDTO {
     private LocalDate endDate;
 
     private boolean isActive;
+    private String status;
     private Long companyId;
     private String companyName;
+    private String companyLogoUrl;
 
     @NotEmpty(message = "Skills list must not be empty")
     private List<SkillDTO> skills;
+
+    @JsonAlias({"other_skill", "other_skills"})
+    private List<@Size(max = 100, message = "Other skill name must not exceed 100 characters") String> otherSkills;
 
     private LocalDateTime createdAt;
     private LocalDateTime updateAt;
@@ -64,6 +68,10 @@ public class JobDTO {
 
     @NotBlank(message = "Job type must not be blank")
     private String typeJob;
+
+    private Integer pointsCharged;
+    private Integer remainingPoints;
+    private Long applicationCount;
 
     @JsonIgnore
     @AssertTrue(message = "End date must be on or after start date")

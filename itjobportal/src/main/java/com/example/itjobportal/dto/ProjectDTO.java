@@ -11,6 +11,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @Data
 @AllArgsConstructor
@@ -30,6 +31,8 @@ public class ProjectDTO {
 
     @NotBlank(message = "Project description must not be blank")
     private String description;
+
+    private List<@Size(max = 500, message = "Project link must not exceed 500 characters") String> linkProjects;
 
     @JsonIgnore
     @AssertTrue(message = "Project end date must be on or after start date")

@@ -7,6 +7,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "tbl_projects")
@@ -26,6 +28,15 @@ public class Project {
 
     @Column(columnDefinition = "TEXT")
     private String description;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(
+            name = "tbl_project_links",
+            joinColumns = @JoinColumn(name = "project_id")
+    )
+    @Column(name = "link_url", length = 500)
+    @Builder.Default
+    private List<String> linkProjects = new ArrayList<>();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "profile_id")

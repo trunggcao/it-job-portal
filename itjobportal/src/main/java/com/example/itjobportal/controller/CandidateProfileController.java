@@ -2,7 +2,7 @@ package com.example.itjobportal.controller;
 
 import com.example.itjobportal.dto.CandidateProfileDTO;
 import com.example.itjobportal.dto.CandidateSearchResponseDTO;
-import com.example.itjobportal.entity.CandidateProfile;
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.service.CandidateProfileService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -36,13 +36,16 @@ public class CandidateProfileController {
     }
 
     @GetMapping("/search")
-    public ResponseEntity<List<CandidateSearchResponseDTO>> searchCandidates(
+    public ResponseEntity<PageResponse<CandidateSearchResponseDTO>> searchCandidates(
             @RequestParam Long employerId, // ID của Nhà tuyển dụng đang thực hiện tìm kiếm
             @RequestParam(required = false) String title,
             @RequestParam(required = false) List<Long> skillIds,
-            @RequestParam(required = false) Integer minYearsOfExperience) {
+            @RequestParam(required = false) Integer minYearsOfExperience,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
 
-        List<CandidateSearchResponseDTO> results = candidateProfileService.searchCandidatesForEmployer(employerId, title, skillIds,minYearsOfExperience);
+        PageResponse<CandidateSearchResponseDTO> results = candidateProfileService.searchCandidatesForEmployer(
+                employerId, title, skillIds, minYearsOfExperience, page, size);
         return ResponseEntity.ok(results);
     }
     @GetMapping("/details/{profileId}")

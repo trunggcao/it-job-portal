@@ -10,10 +10,18 @@ public class InsufficientPointsException extends RuntimeException {
     private final int requiredPoints;
 
     public InsufficientPointsException(int currentPoints, int requiredPoints) {
-        super(String.format(
-                "Số điểm hiện tại không đủ để mở khóa hồ sơ (cần %d điểm, hiện có %d điểm).",
-                requiredPoints, currentPoints
-        ));
+        this(
+                currentPoints,
+                requiredPoints,
+                String.format(
+                        "Số điểm hiện tại không đủ để mở khóa hồ sơ (cần %d điểm, hiện có %d điểm).",
+                        requiredPoints, currentPoints
+                )
+        );
+    }
+
+    public InsufficientPointsException(int currentPoints, int requiredPoints, String message) {
+        super(message);
         this.currentPoints = currentPoints;
         this.requiredPoints = requiredPoints;
     }

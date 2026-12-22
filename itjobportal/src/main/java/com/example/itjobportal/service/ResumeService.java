@@ -1,14 +1,19 @@
 package com.example.itjobportal.service;
 
+import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.ResumeDTO;
 import com.example.itjobportal.entity.Company;
 import com.example.itjobportal.entity.Job;
 import com.example.itjobportal.entity.Resume;
 import com.example.itjobportal.entity.User;
+import com.example.itjobportal.enums.EJobStatus;
 import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.enums.Estatus;
 import com.example.itjobportal.repository.ResumeRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +27,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 
 @Service
@@ -34,6 +40,9 @@ public class ResumeService {
     private final EmailService emailService;
     private final NotificationService notificationService;
     private final CloudinaryService cloudinaryService;
+
+    @Value("${app.backend.url:http://localhost:5454}")
+    private String backendUrl;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
@@ -75,6 +84,7 @@ public class ResumeService {
         }
         User currentUser = userService.getCurrentUser();
         Job job = jobService.findById(jobId);
+        validateJobOpenForApplication(job);
         return saveAndNotifyResume(currentUser, job, resumeDTO.getUrl().trim());
     }
 
@@ -86,8 +96,22 @@ public class ResumeService {
         validatePdfFile(file);
         User currentUser = userService.getCurrentUser();
         Job job = jobService.findById(jobId);
+        validateJobOpenForApplication(job);
         String cvUrl = cloudinaryService.uploadFile(file, "cvs");
         return saveAndNotifyResume(currentUser, job, cvUrl);
+    }
+
+    private void validateJobOpenForApplication(Job job) {
+        if (job.getStatus() == EJobStatus.EXPIRED
+                || (job.getEndDate() != null && job.getEndDate().isBefore(LocalDate.now()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job has expired");
+        }
+        if (job.getStatus() == EJobStatus.CLOSED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job has been closed by the employer");
+        }
+        if ((job.getStatus() != null && job.getStatus() != EJobStatus.OPEN) || !job.isActive()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job is not open for applications");
+        }
     }
 
     private ResumeDTO saveAndNotifyResume(User currentUser, Job job, String cvUrl) {
@@ -207,7 +231,10 @@ public class ResumeService {
 
     private void sendApplicationSuccessEmail(User user, Job job, Long resumeId) {
         try {
-            String detailLink = "http://localhost:5454/api/v1.0/candidate/resumes/" + resumeId;
+            String baseUrl = (backendUrl != null && !backendUrl.isBlank())
+                    ? backendUrl.trim().replaceAll("/+$", "")
+                    : "http://localhost:5454";
+            String detailLink = baseUrl + "/api/v1.0/candidate/resumes/" + resumeId;
             String subject = "Bạn vừa ứng tuyển thành công vào " + job.getCompany().getCompanyName();
             String body = "Xin chào " + user.getFullName() + ",\n\n" +
                     "Hồ sơ của bạn đã được gửi đến " + job.getCompany().getCompanyName() + ".\n\n" +
@@ -244,21 +271,23 @@ public class ResumeService {
         return toDTO(updatedResume);
     }
 
-    public List<ResumeDTO> getAllByJobId(Long id){
+    @Transactional(readOnly = true)
+    public PageResponse<ResumeDTO> getAllByJobId(Long id, int page, int size){
         Job job = jobService.findById(id);
         if (job == null){
             throw new RuntimeException("job with id: "+ id +" is not found");
         }
-        List<Resume> resumes = resumeRepository.findByJobId(id);
-        return resumes.stream()
-                .map(this::toDTO).toList();
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        Page<Resume> resumes = resumeRepository.findByJobId(id, pageable);
+        return PageResponse.from(resumes.map(this::toDTO));
     }
 
-    public List<ResumeDTO> getByCurrentUserId(){
+    @Transactional(readOnly = true)
+    public PageResponse<ResumeDTO> getByCurrentUserId(int page, int size){
         User currentUser = userService.getCurrentUser();
-        List<Resume> resumes = resumeRepository.findByUserId(currentUser.getId());
-        return resumes.stream()
-                .map(this::toDTO).toList();
+        Pageable pageable = PageResponse.buildPageable(page, size);
+        Page<Resume> resumes = resumeRepository.findByUserId(currentUser.getId(), pageable);
+        return PageResponse.from(resumes.map(this::toDTO));
     }
 
 }

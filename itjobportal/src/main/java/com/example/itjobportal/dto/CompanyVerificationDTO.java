@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @AllArgsConstructor
@@ -16,6 +17,7 @@ public class CompanyVerificationDTO {
     private String status;
     private String taxCode;
     private String businessLicenseUrl;
+    private List<String> businessLicenseUrls;
     private String rejectReason;
     private Long companyId;
     private String companyName;

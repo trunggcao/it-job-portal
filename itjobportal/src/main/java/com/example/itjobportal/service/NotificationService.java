@@ -1,7 +1,9 @@
 package com.example.itjobportal.service;
 
 import com.example.itjobportal.dto.NotificationDTO;
+import com.example.itjobportal.entity.CandidateContact;
 import com.example.itjobportal.entity.CompanyVerification;
+import com.example.itjobportal.entity.Job;
 import com.example.itjobportal.entity.Notification;
 import com.example.itjobportal.entity.Resume;
 import com.example.itjobportal.entity.User;
@@ -147,6 +149,71 @@ public class NotificationService {
                 message,
                 resume.getId(),
                 "RESUME"
+        );
+    }
+
+    public void notifyCandidateOnContact(CandidateContact contact) {
+        if (contact == null || contact.getCandidate() == null || contact.getCompany() == null) {
+            log.warn("Skip candidate contact notification because contact data is incomplete");
+            return;
+        }
+        User candidate = contact.getCandidate();
+        String companyName = contact.getCompany().getCompanyName();
+
+        String title = contact.getSubject();
+        String message = String.format(
+                "Nhà tuyển dụng từ %s vừa gửi lời mời trao đổi. Phản hồi qua email: %s",
+                companyName, contact.getContactEmail()
+        );
+
+        createAndSendNotification(
+                candidate,
+                NotificationType.CANDIDATE_CONTACT,
+                title,
+                message,
+                contact.getId(),
+                "CANDIDATE_CONTACT"
+        );
+    }
+
+    public void notifyEmployerOnJobModeration(Job job, boolean approved, String rejectReason) {
+        if (job == null || job.getCompany() == null) {
+            log.warn("Skip job moderation notification because job/company data is incomplete");
+            return;
+        }
+        User employer = job.getCompany().getEmployer();
+        String companyName = job.getCompany().getCompanyName();
+
+        NotificationType type = approved ? NotificationType.JOB_APPROVED : NotificationType.JOB_REJECTED;
+        String title = approved
+                ? "Tin tuyển dụng đã được duyệt"
+                : "Tin tuyển dụng bị từ chối";
+
+        String message;
+        if (approved) {
+            message = String.format(
+                    "Tin tuyển dụng \"%s\" của %s đã được quản trị viên duyệt và hiển thị công khai.",
+                    job.getName(), companyName
+            );
+        } else if (rejectReason != null && !rejectReason.isBlank()) {
+            message = String.format(
+                    "Tin tuyển dụng \"%s\" của %s đã bị từ chối duyệt. Lý do: %s",
+                    job.getName(), companyName, rejectReason.trim()
+            );
+        } else {
+            message = String.format(
+                    "Tin tuyển dụng \"%s\" của %s đã bị từ chối duyệt.",
+                    job.getName(), companyName
+            );
+        }
+
+        createAndSendNotification(
+                employer,
+                type,
+                title,
+                message,
+                job.getId(),
+                "JOB"
         );
     }
 
