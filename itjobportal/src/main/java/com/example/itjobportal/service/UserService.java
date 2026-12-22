@@ -6,6 +6,7 @@ import com.example.itjobportal.dto.UserDTO;
 import com.example.itjobportal.entity.User;
 import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -29,6 +30,9 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
+
+    @Value("${app.backend.url:http://localhost:5454}")
+    private String backendUrl;
 
     public User toEnity(UserDTO userDTO){
         return User.builder()
@@ -71,7 +75,10 @@ public class UserService {
         newUser = userRepository.save(newUser);
 
         //send activation email
-        String activationLink = "http://localhost:5454/api/v1.0/activate?token=" + newUser.getActivationToken();
+        String baseUrl = (backendUrl != null && !backendUrl.isBlank())
+                ? backendUrl.trim().replaceAll("/+$", "")
+                : "http://localhost:5454";
+        String activationLink = baseUrl + "/api/v1.0/activate?token=" + newUser.getActivationToken();
         String subject = "Xác nhận tài khoản IT Job Portal của bạn";
         String body = "Nhấn vào đường link bên dưới để tiến hành xác nhận tài khoản của bạn " + activationLink;
         emailService.sendEmail(newUser.getEmail(),subject,body);

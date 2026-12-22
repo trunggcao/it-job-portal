@@ -11,6 +11,7 @@ import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.enums.Estatus;
 import com.example.itjobportal.repository.ResumeRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -39,6 +40,9 @@ public class ResumeService {
     private final EmailService emailService;
     private final NotificationService notificationService;
     private final CloudinaryService cloudinaryService;
+
+    @Value("${app.backend.url:http://localhost:5454}")
+    private String backendUrl;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
@@ -227,7 +231,10 @@ public class ResumeService {
 
     private void sendApplicationSuccessEmail(User user, Job job, Long resumeId) {
         try {
-            String detailLink = "http://localhost:5454/api/v1.0/candidate/resumes/" + resumeId;
+            String baseUrl = (backendUrl != null && !backendUrl.isBlank())
+                    ? backendUrl.trim().replaceAll("/+$", "")
+                    : "http://localhost:5454";
+            String detailLink = baseUrl + "/api/v1.0/candidate/resumes/" + resumeId;
             String subject = "Bạn vừa ứng tuyển thành công vào " + job.getCompany().getCompanyName();
             String body = "Xin chào " + user.getFullName() + ",\n\n" +
                     "Hồ sơ của bạn đã được gửi đến " + job.getCompany().getCompanyName() + ".\n\n" +

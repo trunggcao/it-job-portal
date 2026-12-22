@@ -2,6 +2,7 @@ package com.example.itjobportal.config;
 
 import com.example.itjobportal.service.CustomerUserDetailsService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -16,7 +17,9 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @Configuration
 @RequiredArgsConstructor
@@ -25,6 +28,23 @@ public class SecurityConfig {
 
     private final CustomerUserDetailsService customerUserDetailsService;
     private final JwtDecoderConfiguration jwtDecoderConfiguration;
+
+    @Value("${app.frontend.url:http://localhost:3000}")
+    private String frontendUrl;
+
+    public static List<String> resolveAllowedOrigins(String frontendUrl) {
+        Set<String> origins = new LinkedHashSet<>();
+        origins.add("http://localhost:3000");
+        if (frontendUrl != null && !frontendUrl.isBlank()) {
+            for (String raw : frontendUrl.split(",")) {
+                String cleaned = raw.trim().replaceAll("/+$", "");
+                if (!cleaned.isEmpty()) {
+                    origins.add(cleaned);
+                }
+            }
+        }
+        return List.copyOf(origins);
+    }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws  Exception {
@@ -61,7 +81,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource(){
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("http://localhost:3000"));
+        configuration.setAllowedOriginPatterns(resolveAllowedOrigins(frontendUrl));
         configuration.setAllowedMethods(List.of("GET","POST","PUT","PATCH","DELETE","OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization","Content-Type","Accept"));
         configuration.setAllowCredentials(true);
