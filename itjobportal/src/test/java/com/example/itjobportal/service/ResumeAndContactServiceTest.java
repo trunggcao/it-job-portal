@@ -1,0 +1,150 @@
+package com.example.itjobportal.service;
+
+import com.example.itjobportal.dto.CandidateContactRequest;
+import com.example.itjobportal.dto.CandidateContactResponse;
+import com.example.itjobportal.dto.ResumeDTO;
+import com.example.itjobportal.entity.CandidateContact;
+import com.example.itjobportal.entity.Company;
+import com.example.itjobportal.entity.Job;
+import com.example.itjobportal.entity.Resume;
+import com.example.itjobportal.entity.User;
+import com.example.itjobportal.enums.EJobStatus;
+import com.example.itjobportal.enums.EUserRole;
+import com.example.itjobportal.enums.Estatus;
+import com.example.itjobportal.repository.CandidateContactRepository;
+import com.example.itjobportal.repository.CandidateProfileRepository;
+import com.example.itjobportal.repository.CompanyRepository;
+import com.example.itjobportal.repository.ProfileUnlockRepository;
+import com.example.itjobportal.repository.ResumeRepository;
+import com.example.itjobportal.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class ResumeAndContactServiceTest {
+
+    @Mock
+    private ResumeRepository resumeRepository;
+    @Mock
+    private JobService jobService;
+    @Mock
+    private UserService userService;
+    @Mock
+    private EmailService emailService;
+    @Mock
+    private NotificationService notificationService;
+    @Mock
+    private CloudinaryService cloudinaryService;
+    @Mock
+    private CandidateContactRepository candidateContactRepository;
+    @Mock
+    private CandidateProfileRepository candidateProfileRepository;
+    @Mock
+    private CompanyRepository companyRepository;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private ProfileUnlockRepository profileUnlockRepository;
+
+    @InjectMocks
+    private ResumeService resumeService;
+
+    @InjectMocks
+    private CandidateContactService candidateContactService;
+
+    @Test
+    void createResumeWithPdf_shouldRejectNonPdfAndClosedOrExpiredJobs() {
+        MockMultipartFile pngFile = new MockMultipartFile("file", "cv.png", "image/png", new byte[]{1, 2});
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.createResumeWithPdf(pngFile, 1L)).getStatusCode());
+
+        MockMultipartFile pdfFile = new MockMultipartFile("file", "cv.pdf", "application/pdf", new byte[]{1, 2});
+        User candidate = User.builder().id(1L).email("cand@mail.com").fullName("Cand").build();
+        Job closedJob = Job.builder().id(1L).status(EJobStatus.CLOSED).isActive(false).build();
+        Job expiredJob = Job.builder().id(2L).status(EJobStatus.OPEN).isActive(true).endDate(LocalDate.now().minusDays(1)).build();
+
+        when(userService.getCurrentUser()).thenReturn(candidate);
+        when(jobService.findById(1L)).thenReturn(closedJob);
+        when(jobService.findById(2L)).thenReturn(expiredJob);
+
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.createResumeWithPdf(pdfFile, 1L)).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.createResumeWithPdf(pdfFile, 2L)).getStatusCode());
+    }
+
+    @Test
+    void createResumeWithPdf_shouldSaveNotifyAndSendConfirmationOnOpenJob() {
+        MockMultipartFile pdfFile = new MockMultipartFile("file", "cv.pdf", "application/pdf", new byte[]{1, 2});
+        User hr = User.builder().id(2L).email("hr@corp.com").build();
+        Company company = Company.builder().id(5L).companyName("FPT").employer(hr).build();
+        User candidate = User.builder().id(1L).email("cand@mail.com").fullName("Nguyen An").build();
+        Job openJob = Job.builder()
+                .id(10L)
+                .name("Java Intern")
+                .status(EJobStatus.OPEN)
+                .isActive(true)
+                .endDate(LocalDate.now().plusDays(10))
+                .company(company)
+                .build();
+
+        when(userService.getCurrentUser()).thenReturn(candidate);
+        when(jobService.findById(10L)).thenReturn(openJob);
+        when(cloudinaryService.uploadFile(pdfFile, "cvs")).thenReturn("https://cdn/cv.pdf");
+        when(resumeRepository.save(any(Resume.class))).thenAnswer(inv -> {
+            Resume r = inv.getArgument(0);
+            r.setId(55L);
+            return r;
+        });
+
+        ResumeDTO result = resumeService.createResumeWithPdf(pdfFile, 10L);
+
+        assertEquals(55L, result.getId());
+        assertEquals("PENDING", result.getStatus());
+        assertEquals("cand@mail.com", result.getEmail());
+        verify(notificationService).notifyEmployerOnJobApplication(any(Resume.class));
+        verify(emailService).sendEmail(eq("cand@mail.com"), contains("FPT"), contains("/api/v1.0/candidate/resumes/55"));
+    }
+
+    @Test
+    void sendContact_shouldUseAuthenticatedHrEmailMaskLockedCandidateAndNotify() {
+        User hr = User.builder().id(3L).fullName("HR Minh").email("hr.real@corp.com").role(EUserRole.ROLE_EMPLOYER).build();
+        Company comp = Company.builder().id(10L).companyName("Tech Co").employer(hr).build();
+        User candidate = User.builder().id(8L).fullName("Le Hoang Nam").email("nam@gmail.com").role(EUserRole.ROLE_CANDIDATE).build();
+
+        when(userService.getCurrentUser()).thenReturn(hr);
+        when(companyRepository.findByEmployerId(3L)).thenReturn(Optional.of(comp));
+        when(userRepository.findById(8L)).thenReturn(Optional.of(candidate));
+        when(candidateContactRepository.save(any(CandidateContact.class))).thenAnswer(inv -> {
+            CandidateContact c = inv.getArgument(0);
+            c.setId(90L);
+            return c;
+        });
+
+        CandidateContactRequest req = new CandidateContactRequest();
+        req.setCandidateId(8L);
+        req.setSubject("Interview Invitation");
+        req.setMessage("Please join our interview");
+
+        CandidateContactResponse resp = candidateContactService.sendContact(req);
+
+        assertEquals(90L, resp.getId());
+        assertEquals("hr.real@corp.com", resp.getContactEmail());
+        assertNotEquals("Le Hoang Nam", resp.getCandidateName());
+        verify(notificationService).notifyCandidateOnContact(any(CandidateContact.class));
+        verify(emailService).sendEmailAsync(eq("nam@gmail.com"), contains("Tech Co"), contains("hr.real@corp.com"));
+    }
+}

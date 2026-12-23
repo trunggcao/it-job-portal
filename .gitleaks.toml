@@ -1,0 +1,10 @@
+title = "IT Job Portal Backend Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow deterministic dummy JWT secret used only in unit/integration test properties"
+regexes = [
+    '''0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'''
+]

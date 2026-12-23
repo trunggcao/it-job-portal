@@ -53,8 +53,15 @@ jobs:
       - name: Grant execute permission for mvnw
         run: chmod +x mvnw
 
-      - name: Run Unit Tests
+      - name: Run Unit & Integration Tests with Coverage
         run: ./mvnw test -B
+
+      - name: Upload JaCoCo Coverage Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage-report
+          path: itjobportal/target/site/jacoco/
 
   build:
     name: 3. Build
@@ -92,6 +99,13 @@ jobs:
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan Git History (Gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download built JAR artifact
         uses: actions/download-artifact@v4
@@ -111,7 +125,7 @@ jobs:
           sudo apt-get install -y trivy
 
       - name: Scan JAR Dependencies (Vulnerabilities)
-        run: trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 0 dist
+        run: trivy rootfs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 0 dist
 
       - name: Scan Source Code (Secrets)
         run: trivy fs --scanners secret --skip-files itjobportal/pom.xml --skip-files pom.xml --severity CRITICAL,HIGH --exit-code 0 itjobportal
