@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -52,14 +53,16 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/status","/health","/login","/activate","/register","/blogs").permitAll()
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/jobs", "/jobs/*").permitAll()
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/companies", "/companies/*").permitAll()
-                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/jobs", "/companies").hasRole("EMPLOYER")
-                        .requestMatchers(org.springframework.http.HttpMethod.PUT, "/jobs/*", "/jobs/*/close", "/companies/*").hasRole("EMPLOYER")
-                        .requestMatchers(org.springframework.http.HttpMethod.PATCH, "/jobs/*/close").hasRole("EMPLOYER")
-                        .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/jobs/*", "/companies/*").hasRole("EMPLOYER")
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/status","/health","/login","/activate","/register").permitAll()
+                        .requestMatchers("/blogs/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/blogs", "/blogs/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/jobs", "/jobs/*", "/jobs/companies/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/companies", "/companies/*").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/jobs", "/companies").hasRole("EMPLOYER")
+                        .requestMatchers(HttpMethod.PUT, "/jobs/*", "/jobs/*/close", "/companies/*").hasRole("EMPLOYER")
+                        .requestMatchers(HttpMethod.PATCH, "/jobs/*/close").hasRole("EMPLOYER")
+                        .requestMatchers(HttpMethod.DELETE, "/jobs/*", "/companies/*").hasRole("EMPLOYER")
                         .requestMatchers( "/admin/**").hasRole("ADMIN")
                         .requestMatchers("/webhooks/**", "/ws/**", "/ws-native/**").permitAll()
                         .anyRequest().authenticated()

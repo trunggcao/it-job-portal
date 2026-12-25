@@ -2,13 +2,19 @@ package com.example.itjobportal.controller;
 
 import com.example.itjobportal.config.JwtDecoderConfiguration;
 import com.example.itjobportal.config.SecurityConfig;
+import com.example.itjobportal.dto.CompanyDTO;
 import com.example.itjobportal.dto.JobDTO;
 import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.UserDTO;
+import com.example.itjobportal.entity.Blog;
+import com.example.itjobportal.entity.BlogCategory;
 import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.exception.GlobalExceptionHandler;
 import com.example.itjobportal.exception.InsufficientPointsException;
+import com.example.itjobportal.service.BlogCategoryService;
+import com.example.itjobportal.service.BlogService;
 import com.example.itjobportal.service.CandidateProfileService;
+import com.example.itjobportal.service.CompanyService;
 import com.example.itjobportal.service.CompanyVerificationService;
 import com.example.itjobportal.service.CustomerUserDetailsService;
 import com.example.itjobportal.service.JobService;
@@ -37,6 +43,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = {
         UserController.class,
         JobController.class,
+        CompanyController.class,
+        BlogController.class,
+        BlogCategoryController.class,
+        AdminBlogController.class,
         AdminController.class,
         CandidateProfileController.class,
         CompanyVerificationController.class
@@ -67,6 +77,12 @@ class CoreApiMockMvcTest {
     private CompanyVerificationService companyVerificationService;
     @MockitoBean
     private ResumeService resumeService;
+    @MockitoBean
+    private CompanyService companyService;
+    @MockitoBean
+    private BlogService blogService;
+    @MockitoBean
+    private BlogCategoryService blogCategoryService;
 
     private SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor jwtWithRole(String email, String role) {
         return SecurityMockMvcRequestPostProcessors.jwt()
@@ -231,5 +247,53 @@ class CoreApiMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deductedPoints").value(15))
                 .andExpect(jsonPath("$.remainingPoints").value(85));
+    }
+
+    @Test
+    void publicCompanyAndBlogDetailEndpoints_shouldBeAccessibleWithoutAuthWhileAdminBlogsStayProtected() throws Exception {
+        when(companyService.getCompanyById(1L)).thenReturn(CompanyDTO.builder().id(1L).companyName("FPT Software").build());
+        when(jobService.getJobByCompanyId(1L)).thenReturn(List.of(JobDTO.builder().id(10L).name("Java Dev").build()));
+
+        Blog sampleBlog = new Blog();
+        sampleBlog.setId(5L);
+        sampleBlog.setTitle("Spring Boot 4");
+        when(blogService.getPublishedBlogDetail(5L)).thenReturn(sampleBlog);
+        when(blogCategoryService.getAllCategories()).thenReturn(List.of(new BlogCategory()));
+        when(blogService.getPublishedBlogsByCategory(1L, 0, 10)).thenReturn(
+                PageResponse.<Blog>builder().content(List.of(sampleBlog)).page(0).size(10).totalElements(1).totalPages(1).build());
+        when(blogService.getAllBlogs(0, 10)).thenReturn(
+                PageResponse.<Blog>builder().content(List.of(sampleBlog)).page(0).size(10).totalElements(1).totalPages(1).build());
+
+        mockMvc.perform(get("/companies/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.companyName").value("FPT Software"));
+
+        mockMvc.perform(get("/jobs/companies/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Java Dev"));
+
+        mockMvc.perform(get("/jobs/employer/my-jobs"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/blogs/5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Spring Boot 4"));
+
+        mockMvc.perform(get("/blogs/categories"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/blogs/category/1"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/blogs/admin"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/blogs/admin")
+                        .with(jwtWithRole("hr@corp.com", "ROLE_EMPLOYER")))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/blogs/admin")
+                        .with(jwtWithRole("admin@portal.com", "ROLE_ADMIN")))
+                .andExpect(status().isOk());
     }
 }
