@@ -159,11 +159,7 @@ public class ResumeService {
         }
 
         Resume resume = getResumeEntityById(resumeId);
-        Company company = resume.getJob() != null ? resume.getJob().getCompany() : null;
-        User jobEmployer = company != null ? company.getEmployer() : null;
-        if (jobEmployer == null || !jobEmployer.getId().equals(currentUser.getId())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to download this CV");
-        }
+        validateJobEmployerOwnership(resume.getJob(), currentUser, "You do not have permission to download this CV");
 
         if (resume.getUrl() == null || resume.getUrl().isBlank()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "CV file URL is not available");
@@ -254,12 +250,24 @@ public class ResumeService {
     }
 
     public ResumeDTO findById(Long id) {
+        User currentUser = userService.getCurrentUser();
         Resume resume = getResumeEntityById(id);
+        boolean isCandidateOwner = resume.getUser() != null && resume.getUser().getId().equals(currentUser.getId());
+        boolean isEmployerOwner = isJobEmployerOwner(resume.getJob(), currentUser);
+        if (!isCandidateOwner && !isEmployerOwner && currentUser.getRole() != EUserRole.ROLE_ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to view this resume");
+        }
         return toDTO(resume);
     }
 
     public ResumeDTO updateResumeStatus(Long id, String statusName){
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employers can update resume status");
+        }
         Resume resume = getResumeEntityById(id);
+        validateJobEmployerOwnership(resume.getJob(), currentUser, "You do not have permission to update this resume");
+
         Estatus newStatus;
         try {
             newStatus = Estatus.valueOf(statusName.toUpperCase());
@@ -273,13 +281,31 @@ public class ResumeService {
 
     @Transactional(readOnly = true)
     public PageResponse<ResumeDTO> getAllByJobId(Long id, int page, int size){
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employers can view resumes for a job");
+        }
         Job job = jobService.findById(id);
         if (job == null){
             throw new RuntimeException("job with id: "+ id +" is not found");
         }
+        validateJobEmployerOwnership(job, currentUser, "You do not have permission to view resumes for this job");
+
         Pageable pageable = PageResponse.buildPageable(page, size);
         Page<Resume> resumes = resumeRepository.findByJobId(id, pageable);
         return PageResponse.from(resumes.map(this::toDTO));
+    }
+
+    private boolean isJobEmployerOwner(Job job, User currentUser) {
+        Company company = job != null ? job.getCompany() : null;
+        User jobEmployer = company != null ? company.getEmployer() : null;
+        return jobEmployer != null && jobEmployer.getId().equals(currentUser.getId());
+    }
+
+    private void validateJobEmployerOwnership(Job job, User currentUser, String errorMessage) {
+        if (!isJobEmployerOwner(job, currentUser)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, errorMessage);
+        }
     }
 
     @Transactional(readOnly = true)

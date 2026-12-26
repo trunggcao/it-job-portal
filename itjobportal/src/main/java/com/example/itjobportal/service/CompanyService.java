@@ -128,11 +128,12 @@ public class CompanyService {
     }
 
     private User resolveEmployerForCreate(CompanyDTO companyDTO) {
-        if (companyDTO.getEmployerId() != null) {
-            return userRepository.findById(companyDTO.getEmployerId())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy tài khoản nhà tuyển dụng!"));
+        User currentUser = userService.getCurrentUser();
+        if (companyDTO != null && companyDTO.getEmployerId() != null
+                && !companyDTO.getEmployerId().equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền tạo công ty cho tài khoản khác!");
         }
-        return userService.getCurrentUser();
+        return currentUser;
     }
 
     @Transactional(readOnly = true)
@@ -151,8 +152,13 @@ public class CompanyService {
 
     @Transactional
     public CompanyDTO updateCompany(Long companyId, CompanyDTO companyDTO){
+        User currentUser = userService.getCurrentUser();
         Company existingCompany = companyRepository.findById(companyId)
-                .orElseThrow(()-> new RuntimeException("Company not found")) ;
+                .orElseThrow(()-> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company not found"));
+        User owner = existingCompany.getEmployer();
+        if (owner == null || !owner.getId().equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền chỉnh sửa công ty này!");
+        }
         existingCompany.setCompanyName(companyDTO.getCompanyName());
         existingCompany.setAddress(companyDTO.getAddress());
         existingCompany.setWebsite(companyDTO.getWebsite());
@@ -164,8 +170,13 @@ public class CompanyService {
     }
 
     public void deleteCompany(Long companyId){
+        User currentUser = userService.getCurrentUser();
         Company company = companyRepository.findById(companyId)
-                .orElseThrow(() -> new RuntimeException("Company not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company not found"));
+        User owner = company.getEmployer();
+        if (owner == null || !owner.getId().equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền xóa công ty này!");
+        }
         companyRepository.delete(company);
     }
 

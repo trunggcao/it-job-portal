@@ -293,6 +293,7 @@ class JobServiceTest {
 
         JobDTO updateDto = validJobDTO(LocalDate.of(2026, 12, 1), LocalDate.of(2027, 1, 15));
 
+        when(userService.getCurrentUser()).thenReturn(owner);
         when(jobRepository.findById(70L)).thenReturn(Optional.of(existing));
         when(userRepository.deductPointsIfEnough(10L, 200)).thenReturn(1);
         when(skilllRepository.findAllById(List.of(1L))).thenReturn(List.of(javaSkill));
@@ -305,6 +306,26 @@ class JobServiceTest {
         assertEquals(200, updated.getRemainingPoints());
         assertEquals("PENDING", updated.getStatus());
         assertFalse(updated.isActive());
+
+        User otherEmployer = employer(20L, 400);
+        when(userService.getCurrentUser()).thenReturn(otherEmployer);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> jobService.updateJob(70L, updateDto)).getStatusCode());
+
+        when(userService.getCurrentUser()).thenReturn(owner);
+        JobDTO transferDto = validJobDTO(LocalDate.of(2026, 12, 1), LocalDate.of(2027, 1, 1));
+        transferDto.setCompanyId(999L);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> jobService.updateJob(70L, transferDto)).getStatusCode());
+
+        when(userService.getCurrentUser()).thenReturn(otherEmployer);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> jobService.deleteJob(70L)).getStatusCode());
+        verify(jobRepository, never()).delete(any());
+
+        when(userService.getCurrentUser()).thenReturn(owner);
+        jobService.deleteJob(70L);
+        verify(jobRepository).delete(existing);
     }
 
     @Test

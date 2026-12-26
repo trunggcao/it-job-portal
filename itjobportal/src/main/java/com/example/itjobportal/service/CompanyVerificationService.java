@@ -99,11 +99,13 @@ public class CompanyVerificationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tax code must not be blank");
         }
 
-        Long requesterId = companyVerificationDTO.getEmployerId() != null
-                ? companyVerificationDTO.getEmployerId()
-                : userService.getCurrentUser().getId();
+        Long currentUserId = userService.getCurrentUser().getId();
+        if (companyVerificationDTO.getEmployerId() != null
+                && !companyVerificationDTO.getEmployerId().equals(currentUserId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to create verification");
+        }
 
-        Company company = validateCompanyOwnership(companyVerificationDTO.getCompanyId(), requesterId);
+        Company company = validateCompanyOwnership(companyVerificationDTO.getCompanyId(), currentUserId);
 
         CompanyVerification companyVerification = toEntiy(companyVerificationDTO , company);
         companyVerification.setStatus(Estatus.PENDING);
@@ -129,8 +131,11 @@ public class CompanyVerificationService {
         }
         validateImageFiles(files);
 
-        Long requesterId = employerId != null ? employerId : userService.getCurrentUser().getId();
-        Company company = validateCompanyOwnership(companyId, requesterId);
+        Long currentUserId = userService.getCurrentUser().getId();
+        if (employerId != null && !employerId.equals(currentUserId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to create verification");
+        }
+        Company company = validateCompanyOwnership(companyId, currentUserId);
 
         List<String> uploadedUrls = new ArrayList<>();
         for (MultipartFile file : files) {

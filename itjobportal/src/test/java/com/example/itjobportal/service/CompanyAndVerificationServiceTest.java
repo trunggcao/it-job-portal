@@ -113,6 +113,7 @@ class CompanyAndVerificationServiceTest {
         MockMultipartFile img1 = new MockMultipartFile("files", "lic1.png", "image/png", new byte[]{1});
         MockMultipartFile img2 = new MockMultipartFile("files", "lic2.jpg", "image/jpeg", new byte[]{2});
 
+        when(userService.getCurrentUser()).thenReturn(owner);
         when(companyRepository.findById(1L)).thenReturn(Optional.of(company));
         when(cloudinaryService.uploadFile(img1, "company_verifications")).thenReturn("https://cdn/1.png");
         when(cloudinaryService.uploadFile(img2, "company_verifications")).thenReturn("https://cdn/2.jpg");
@@ -128,6 +129,32 @@ class CompanyAndVerificationServiceTest {
         assertEquals(88L, result.getId());
         assertEquals("PENDING", result.getStatus());
         assertEquals(List.of("https://cdn/1.png", "https://cdn/2.jpg"), result.getBusinessLicenseUrls());
+
+        User intruder = User.builder().id(99L).role(EUserRole.ROLE_CANDIDATE).build();
+        when(userService.getCurrentUser()).thenReturn(intruder);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () ->
+                        verificationService.createVerificationWithImages(1L, 5L, "0312345678", List.of(img1))).getStatusCode());
+    }
+
+    @Test
+    void companyMutations_shouldRejectSpoofedEmployerAndNonOwners() {
+        User owner = User.builder().id(2L).role(EUserRole.ROLE_EMPLOYER).build();
+        User other = User.builder().id(3L).role(EUserRole.ROLE_EMPLOYER).build();
+        Company company = Company.builder().id(10L).companyName("Corp").employer(owner).build();
+
+        when(userService.getCurrentUser()).thenReturn(other);
+        CompanyDTO spoofedCreate = CompanyDTO.builder().companyName("Corp").employerId(2L).build();
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> companyService.createCompany(spoofedCreate)).getStatusCode());
+
+        when(companyRepository.findById(10L)).thenReturn(Optional.of(company));
+        CompanyDTO updateDto = CompanyDTO.builder().companyName("Hacked").address("HCM").description("D").build();
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> companyService.updateCompany(10L, updateDto)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> companyService.deleteCompany(10L)).getStatusCode());
+        verify(companyRepository, never()).delete(any());
     }
 
     @Test

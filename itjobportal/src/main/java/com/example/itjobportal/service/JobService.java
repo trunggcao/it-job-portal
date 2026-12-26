@@ -157,10 +157,23 @@ public class JobService {
 
     @Transactional
     public JobDTO updateJob(Long id, JobDTO jobDTO) {
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employer can update job");
+        }
+
         Job existingJob = jobRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
 
-        User employer = existingJob.getCompany() != null ? existingJob.getCompany().getEmployer() : null;
+        Company owningCompany = existingJob.getCompany();
+        User employer = owningCompany != null ? owningCompany.getEmployer() : null;
+        if (employer == null || !employer.getId().equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to update this job");
+        }
+        if (jobDTO.getCompanyId() != null && !jobDTO.getCompanyId().equals(owningCompany.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot transfer this job to another company");
+        }
+
         int newMonths = calculateBillingMonths(jobDTO.getStartDate(), jobDTO.getEndDate());
         int oldMonths = (existingJob.getStartDate() != null && existingJob.getEndDate() != null)
                 ? calculateBillingMonths(existingJob.getStartDate(), existingJob.getEndDate())
@@ -168,20 +181,13 @@ public class JobService {
         int extraMonths = Math.max(0, newMonths - oldMonths);
         int extraPoints = extraMonths * POINTS_PER_MONTH;
 
-        Integer remainingPoints = employer != null ? employer.getPoints() : null;
+        Integer remainingPoints = employer.getPoints();
         if (extraPoints > 0) {
-            if (employer == null) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Employer is not found");
-            }
             remainingPoints = deductEmployerPoints(employer, extraPoints, extraMonths);
             existingJob = jobRepository.findById(id)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
+            owningCompany = existingJob.getCompany();
         }
-
-        Company company = jobDTO.getCompanyId() != null
-                ? companyRepository.findById(jobDTO.getCompanyId())
-                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company is not found"))
-                : existingJob.getCompany();
 
         List<Skill> skills = resolveSkillsFromDTO(jobDTO);
         List<String> otherSkills = normalizeOtherSkills(jobDTO.getOtherSkills(), skills);
@@ -193,7 +199,7 @@ public class JobService {
         existingJob.setDescription(jobDTO.getDescription());
         existingJob.setStartDate(jobDTO.getStartDate());
         existingJob.setEndDate(jobDTO.getEndDate());
-        existingJob.setCompany(company);
+        existingJob.setCompany(owningCompany);
         existingJob.setSkills(skills);
         existingJob.setOtherSkills(otherSkills);
         // new update
@@ -474,10 +480,17 @@ public class JobService {
 
     @Transactional
     public void deleteJob(Long id) {
-        if (!jobRepository.existsById(id)) {
-            throw new RuntimeException("job with id: " + id + " is not found to delete");
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employer can delete job");
         }
-        jobRepository.deleteById(id);
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "job with id: " + id + " is not found to delete"));
+        User owner = job.getCompany() != null ? job.getCompany().getEmployer() : null;
+        if (owner == null || !owner.getId().equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to delete this job");
+        }
+        jobRepository.delete(job);
     }
 
     @Transactional(readOnly = true)

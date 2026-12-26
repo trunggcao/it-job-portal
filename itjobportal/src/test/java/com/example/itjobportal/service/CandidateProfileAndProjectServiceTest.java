@@ -60,9 +60,9 @@ class CandidateProfileAndProjectServiceTest {
     private ProjectService realProjectService;
 
     @Test
-    void saveOrUpdateProfile_shouldSaveForCandidateAndRejectNonCandidate() {
+    void saveOrUpdateProfile_shouldSaveForCandidateAndRejectNonCandidateOrOtherUser() {
         User employer = User.builder().id(1L).role(EUserRole.ROLE_EMPLOYER).build();
-        when(userRepository.findById(1L)).thenReturn(Optional.of(employer));
+        when(userService.getCurrentUser()).thenReturn(employer);
 
         CandidateProfileDTO dto = CandidateProfileDTO.builder()
                 .title("Backend Fresher")
@@ -71,11 +71,15 @@ class CandidateProfileAndProjectServiceTest {
                 .skills(List.of(SkillDTO.builder().id(10L).build()))
                 .build();
 
-        assertThrows(RuntimeException.class, () -> candidateProfileService.saveOrUpdateProfile(1L, dto));
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> candidateProfileService.saveOrUpdateProfile(1L, dto)).getStatusCode());
 
         User candidate = User.builder().id(2L).role(EUserRole.ROLE_CANDIDATE).build();
         Skill javaSkill = Skill.builder().id(10L).name("Java").build();
-        when(userRepository.findById(2L)).thenReturn(Optional.of(candidate));
+        when(userService.getCurrentUser()).thenReturn(candidate);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> candidateProfileService.saveOrUpdateProfile(99L, dto)).getStatusCode());
+
         when(candidateProfileRepository.findByUserId(2L)).thenReturn(Optional.empty());
         when(skillRepository.findAllById(List.of(10L))).thenReturn(List.of(javaSkill));
         when(candidateProfileRepository.save(any(CandidateProfile.class))).thenAnswer(inv -> {
@@ -101,7 +105,11 @@ class CandidateProfileAndProjectServiceTest {
         CandidateProfile p2 = CandidateProfile.builder().id(102L).title("React Fresher").yearsOfExperience(1).user(cand2)
                 .projects(List.of(Project.builder().id(2L).linkProjects(List.of("https://github.com/binh")).build())).build();
 
-        when(userRepository.findById(9L)).thenReturn(Optional.of(employer));
+        when(userService.getCurrentUser()).thenReturn(employer);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () ->
+                        candidateProfileService.searchCandidatesForEmployer(99L, null, null, null, 0, 10)).getStatusCode());
+
         when(candidateProfileRepository.searchCandidates(isNull(), isNull(), eq(0), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(p1, p2)));
         when(profileUnlockRepository.findUnlockedProfileIds(9L, List.of(101L, 102L)))
@@ -134,27 +142,31 @@ class CandidateProfileAndProjectServiceTest {
         when(candidateProfileRepository.findById(101L)).thenReturn(Optional.of(profile));
 
         // 1. Non-employer -> 403
-        when(userRepository.findById(1L)).thenReturn(Optional.of(User.builder().id(1L).role(EUserRole.ROLE_CANDIDATE).build()));
+        when(userService.getCurrentUser()).thenReturn(User.builder().id(1L).role(EUserRole.ROLE_CANDIDATE).build());
         assertEquals(HttpStatus.FORBIDDEN,
                 assertThrows(ResponseStatusException.class, () -> candidateProfileService.unlockProfile(1L, 101L)).getStatusCode());
 
-        // 2. Already unlocked -> 409 CONFLICT
+        // 2. Spoofed employerId != currentUser.id -> 403
         User employer14 = User.builder().id(2L).role(EUserRole.ROLE_EMPLOYER).points(14).build();
-        when(userRepository.findById(2L)).thenReturn(Optional.of(employer14));
+        when(userService.getCurrentUser()).thenReturn(employer14);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> candidateProfileService.unlockProfile(99L, 101L)).getStatusCode());
+
+        // 3. Already unlocked -> 409 CONFLICT
         when(profileUnlockRepository.existsByEmployerIdAndProfileId(2L, 101L)).thenReturn(true);
         assertEquals(HttpStatus.CONFLICT,
                 assertThrows(ResponseStatusException.class, () -> candidateProfileService.unlockProfile(2L, 101L)).getStatusCode());
 
-        // 3. Boundary: 14 points < 15 -> InsufficientPointsException
+        // 4. Boundary: 14 points < 15 -> InsufficientPointsException
         when(profileUnlockRepository.existsByEmployerIdAndProfileId(2L, 101L)).thenReturn(false);
         InsufficientPointsException insufficient = assertThrows(InsufficientPointsException.class,
                 () -> candidateProfileService.unlockProfile(2L, 101L));
         assertEquals(14, insufficient.getCurrentPoints());
         assertEquals(15, insufficient.getRequiredPoints());
 
-        // 4. Boundary: exactly 15 points -> success, remaining = 0
+        // 5. Boundary: exactly 15 points -> success, remaining = 0
         User employer15 = User.builder().id(3L).role(EUserRole.ROLE_EMPLOYER).points(15).build();
-        when(userRepository.findById(3L)).thenReturn(Optional.of(employer15));
+        when(userService.getCurrentUser()).thenReturn(employer15);
         when(profileUnlockRepository.existsByEmployerIdAndProfileId(3L, 101L)).thenReturn(false);
         when(userRepository.deductPointsIfEnough(3L, 15)).thenReturn(1);
 

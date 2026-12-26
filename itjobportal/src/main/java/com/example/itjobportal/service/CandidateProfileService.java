@@ -36,6 +36,7 @@ public class CandidateProfileService {
     private final SkilllRepository skillRepository;
     private final ProfileUnlockRepository profileUnlockRepository;
     private final ProjectService projectService;
+    private final UserService userService;
 
     public CandidateProfile toEntity(CandidateProfileDTO dto, User user,
                                      List<Skill> skills, List<Project> projects){
@@ -109,19 +110,20 @@ public class CandidateProfileService {
 
     @Transactional
     public CandidateProfileDTO saveOrUpdateProfile(Long userId, CandidateProfileDTO dto) {
-        // 1. Kiểm tra tài khoản User có tồn tại không
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("user is not found"));
-        if (user.getRole() != EUserRole.ROLE_CANDIDATE){
-            throw new RuntimeException("User with role Candidate can only create profile");
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_CANDIDATE) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "User with role Candidate can only create profile");
+        }
+        if (userId != null && !userId.equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to modify another candidate profile");
         }
 
         // 2. Tìm kiếm Profile xem đã tồn tại chưa, nếu chưa thì khởi tạo mới
-        CandidateProfile profile = candidateProfileRepository.findByUserId(userId)
+        CandidateProfile profile = candidateProfileRepository.findByUserId(currentUser.getId())
                 .orElse(new CandidateProfile());
 
         // 3. Gán dữ liệu cơ bản
-        profile.setUser(user);
+        profile.setUser(currentUser);
         profile.setTitle(dto.getTitle());
         profile.setYearsOfExperience(dto.getYearsOfExperience());
         profile.setIsOpenToWork(dto.getIsOpenToWork() != null ? dto.getIsOpenToWork() : false);
@@ -140,6 +142,10 @@ public class CandidateProfileService {
     }
 
     public CandidateProfile getProfileByUserId(Long userId) {
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_ADMIN && !currentUser.getId().equals(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have permission to view this profile");
+        }
         return candidateProfileRepository.findByUserId(userId)
                 .orElseThrow(() -> new RuntimeException("Profile is not created"));
     }
@@ -154,8 +160,8 @@ public class CandidateProfileService {
             int page,
             int size) {
 
-        userRepository.findById(employerId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employer is not found"));
+        User currentEmployer = requireCurrentEmployerMatching(employerId, "Only employer can search candidate profiles");
+        Long effectiveEmployerId = currentEmployer.getId();
 
         Pageable pageable = PageResponse.buildPageable(page, size);
         String normalizedTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : null;
@@ -174,19 +180,18 @@ public class CandidateProfileService {
                 .toList();
         Set<Long> unlockedIds = profileIds.isEmpty()
                 ? Collections.emptySet()
-                : profileUnlockRepository.findUnlockedProfileIds(employerId, profileIds);
+                : profileUnlockRepository.findUnlockedProfileIds(effectiveEmployerId, profileIds);
 
         return PageResponse.from(profilePage.map(
                 profile -> toResponseDTO(profile, unlockedIds.contains(profile.getId()))));
     }
 
     public CandidateSearchResponseDTO getCandidateProfileDetailForEmployer(Long employerId, Long profileId) {
-        userRepository.findById(employerId)
-                .orElseThrow(() -> new RuntimeException("Employer is not found"));
+        User currentEmployer = requireCurrentEmployerMatching(employerId, "Only employer can view candidate profile details");
         CandidateProfile profile = candidateProfileRepository.findById(profileId)
                 .orElseThrow(() -> new RuntimeException("Candidate profile is not found"));
 
-        boolean isUnlocked = profileUnlockRepository.existsByEmployerIdAndProfileId(employerId, profile.getId());
+        boolean isUnlocked = profileUnlockRepository.existsByEmployerIdAndProfileId(currentEmployer.getId(), profile.getId());
 
         return toResponseDTO(profile, isUnlocked);
     }
@@ -197,14 +202,10 @@ public class CandidateProfileService {
         candidateProfileRepository.findById(profileId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Profile is not found"));
 
-        User employer = userRepository.findById(employerId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employer is not found"));
+        User employer = requireCurrentEmployerMatching(employerId, "Only employer can unlock candidate profile");
+        Long effectiveEmployerId = employer.getId();
 
-        if (employer.getRole() != EUserRole.ROLE_EMPLOYER) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employer can unlock candidate profile");
-        }
-
-        if (profileUnlockRepository.existsByEmployerIdAndProfileId(employerId, profileId)) {
+        if (profileUnlockRepository.existsByEmployerIdAndProfileId(effectiveEmployerId, profileId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Profile is already unlocked");
         }
 
@@ -213,21 +214,32 @@ public class CandidateProfileService {
             throw new InsufficientPointsException(currentPoints, UNLOCK_PROFILE_COST);
         }
 
-        int updatedRows = userRepository.deductPointsIfEnough(employerId, UNLOCK_PROFILE_COST);
+        int updatedRows = userRepository.deductPointsIfEnough(effectiveEmployerId, UNLOCK_PROFILE_COST);
         if (updatedRows == 0) {
-            int latestPoints = userRepository.findById(employerId)
+            int latestPoints = userRepository.findById(effectiveEmployerId)
                     .map(u -> u.getPoints() != null ? u.getPoints() : 0)
                     .orElse(0);
             throw new InsufficientPointsException(latestPoints, UNLOCK_PROFILE_COST);
         }
 
         ProfileUnlock unlockRecord = ProfileUnlock.builder()
-                .employerId(employerId)
+                .employerId(effectiveEmployerId)
                 .profileId(profileId)
                 .build();
 
         profileUnlockRepository.save(unlockRecord);
         return currentPoints - UNLOCK_PROFILE_COST;
+    }
+
+    private User requireCurrentEmployerMatching(Long requestedEmployerId, String roleErrorMessage) {
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, roleErrorMessage);
+        }
+        if (requestedEmployerId != null && !requestedEmployerId.equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Employer ID does not match authenticated user");
+        }
+        return currentUser;
     }
 
 }

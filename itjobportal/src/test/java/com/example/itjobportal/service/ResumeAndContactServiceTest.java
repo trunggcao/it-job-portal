@@ -27,6 +27,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -146,5 +147,46 @@ class ResumeAndContactServiceTest {
         assertNotEquals("Le Hoang Nam", resp.getCandidateName());
         verify(notificationService).notifyCandidateOnContact(any(CandidateContact.class));
         verify(emailService).sendEmailAsync(eq("nam@gmail.com"), contains("Tech Co"), contains("hr.real@corp.com"));
+    }
+
+    @Test
+    void resumeReadAndStatusUpdate_shouldEnforceOwnership() {
+        User ownerHr = User.builder().id(2L).email("hr@corp.com").role(EUserRole.ROLE_EMPLOYER).build();
+        User otherHr = User.builder().id(9L).email("other@corp.com").role(EUserRole.ROLE_EMPLOYER).build();
+        User ownerCand = User.builder().id(1L).fullName("Cand").email("cand@mail.com").role(EUserRole.ROLE_CANDIDATE).build();
+        User otherCand = User.builder().id(8L).email("othercand@mail.com").role(EUserRole.ROLE_CANDIDATE).build();
+
+        Company company = Company.builder().id(5L).employer(ownerHr).build();
+        Job job = Job.builder().id(10L).name("Java Dev").company(company).build();
+        Resume resume = Resume.builder().id(55L).email("cand@mail.com").url("https://cdn/cv.pdf").status(Estatus.PENDING).user(ownerCand).job(job).build();
+
+        when(resumeRepository.findById(55L)).thenReturn(Optional.of(resume));
+        when(jobService.findById(10L)).thenReturn(job);
+
+        when(userService.getCurrentUser()).thenReturn(otherCand);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> resumeService.findById(55L)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(55L, "APPROVED")).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> resumeService.getAllByJobId(10L, 0, 10)).getStatusCode());
+
+        when(userService.getCurrentUser()).thenReturn(otherHr);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> resumeService.findById(55L)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(55L, "APPROVED")).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> resumeService.getAllByJobId(10L, 0, 10)).getStatusCode());
+
+        when(userService.getCurrentUser()).thenReturn(ownerCand);
+        assertEquals(55L, resumeService.findById(55L).getId());
+
+        when(userService.getCurrentUser()).thenReturn(ownerHr);
+        when(resumeRepository.save(any(Resume.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(resumeRepository.findByJobId(eq(10L), any())).thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(resume)));
+
+        assertEquals("APPROVED", resumeService.updateResumeStatus(55L, "APPROVED").getStatus());
+        assertEquals(1, resumeService.getAllByJobId(10L, 0, 10).getContent().size());
     }
 }
