@@ -54,8 +54,9 @@ class UserServiceTest {
     }
 
     @Test
-    void registerUser_shouldSaveUserAndSendActivationEmailWithConfiguredBackendUrl() {
-        ReflectionTestUtils.setField(userService, "backendUrl", "https://api.example.com/");
+    void registerUser_shouldSaveUserAndSendActivationEmailWithConfiguredFrontendUrl() {
+        ReflectionTestUtils.setField(userService, "frontendUrl",
+                "https://it-job-portal-front-end.vercel.app/, https://preview.vercel.app");
         UserDTO input = UserDTO.builder()
                 .fullName("Nguyen Van A")
                 .email("a@example.com")
@@ -81,7 +82,7 @@ class UserServiceTest {
         verify(emailService).sendEmail(
                 eq("a@example.com"),
                 contains("Xác nhận tài khoản"),
-                contains("https://api.example.com/api/v1.0/activate?token=")
+                contains("https://it-job-portal-front-end.vercel.app/activate?token=")
         );
     }
 

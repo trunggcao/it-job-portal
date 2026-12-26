@@ -34,8 +34,8 @@ public class UserService {
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
 
-    @Value("${app.backend.url:http://localhost:5454}")
-    private String backendUrl;
+    @Value("${app.frontend.url:http://localhost:3000}")
+    private String frontendUrl;
 
     public User toEnity(UserDTO userDTO){
         EUserRole assignedRole = resolveRegistrableRole(userDTO.getRole());
@@ -92,14 +92,24 @@ public class UserService {
         newUser = userRepository.save(newUser);
 
         //send activation email
-        String baseUrl = (backendUrl != null && !backendUrl.isBlank())
-                ? backendUrl.trim().replaceAll("/+$", "")
-                : "http://localhost:5454";
-        String activationLink = baseUrl + "/api/v1.0/activate?token=" + newUser.getActivationToken();
+        String baseFrontendUrl = resolvePrimaryFrontendUrl();
+        String activationLink = baseFrontendUrl + "/activate?token=" + newUser.getActivationToken();
         String subject = "Xác nhận tài khoản IT Job Portal của bạn";
         String body = "Nhấn vào đường link bên dưới để tiến hành xác nhận tài khoản của bạn " + activationLink;
         emailService.sendEmail(newUser.getEmail(),subject,body);
         return toDTO(newUser);
+    }
+
+    private String resolvePrimaryFrontendUrl() {
+        if (frontendUrl != null && !frontendUrl.isBlank()) {
+            for (String raw : frontendUrl.split(",")) {
+                String cleaned = raw.trim().replaceAll("/+$", "");
+                if (!cleaned.isEmpty()) {
+                    return cleaned;
+                }
+            }
+        }
+        return "http://localhost:3000";
     }
 
     @Transactional
