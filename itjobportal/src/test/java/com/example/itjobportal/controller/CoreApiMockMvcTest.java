@@ -3,8 +3,10 @@ package com.example.itjobportal.controller;
 import com.example.itjobportal.config.JwtDecoderConfiguration;
 import com.example.itjobportal.config.SecurityConfig;
 import com.example.itjobportal.dto.CompanyDTO;
+import com.example.itjobportal.dto.CompanyVerificationDTO;
 import com.example.itjobportal.dto.JobDTO;
 import com.example.itjobportal.dto.PageResponse;
+import com.example.itjobportal.dto.SkillDTO;
 import com.example.itjobportal.dto.UserDTO;
 import com.example.itjobportal.entity.Blog;
 import com.example.itjobportal.entity.BlogCategory;
@@ -19,6 +21,7 @@ import com.example.itjobportal.service.CompanyVerificationService;
 import com.example.itjobportal.service.CustomerUserDetailsService;
 import com.example.itjobportal.service.JobService;
 import com.example.itjobportal.service.ResumeService;
+import com.example.itjobportal.service.SkillService;
 import com.example.itjobportal.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,7 +52,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         AdminBlogController.class,
         AdminController.class,
         CandidateProfileController.class,
-        CompanyVerificationController.class
+        CompanyVerificationController.class,
+        SkillController.class
 })
 @Import({CoreApiMockMvcTest.TestSecuritySupport.class, SecurityConfig.class, GlobalExceptionHandler.class})
 class CoreApiMockMvcTest {
@@ -83,6 +87,8 @@ class CoreApiMockMvcTest {
     private BlogService blogService;
     @MockitoBean
     private BlogCategoryService blogCategoryService;
+    @MockitoBean
+    private SkillService skillService;
 
     private SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor jwtWithRole(String email, String role) {
         return SecurityMockMvcRequestPostProcessors.jwt()
@@ -295,5 +301,73 @@ class CoreApiMockMvcTest {
         mockMvc.perform(get("/blogs/admin")
                         .with(jwtWithRole("admin@portal.com", "ROLE_ADMIN")))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void verificationAdminAndSkillMutationEndpoints_shouldRequireAdminRole() throws Exception {
+        when(companyVerificationService.getAll(0, 10)).thenReturn(
+                PageResponse.<CompanyVerificationDTO>builder().content(List.of()).page(0).size(10).totalElements(0).totalPages(0).build());
+        when(companyVerificationService.approveVerification(1L)).thenReturn(
+                CompanyVerificationDTO.builder().id(1L).status("APPROVED").build());
+        when(companyVerificationService.rejectVerification(1L, "Invalid license")).thenReturn(
+                CompanyVerificationDTO.builder().id(1L).status("REJECTED").build());
+        when(skillService.getAllSkill()).thenReturn(List.of(SkillDTO.builder().id(1L).name("Java").build()));
+        when(skillService.createSkill(any(SkillDTO.class))).thenReturn(SkillDTO.builder().id(18L).name("Kubernetes").build());
+        when(skillService.updateSkill(eq(18L), any(SkillDTO.class))).thenReturn(SkillDTO.builder().id(18L).name("Docker").build());
+
+        mockMvc.perform(get("/verifications/admin"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/verifications/admin")
+                        .with(jwtWithRole("cand@mail.com", "ROLE_CANDIDATE")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/verifications/admin/approve-verification/1")
+                        .with(jwtWithRole("cand@mail.com", "ROLE_CANDIDATE")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/verifications/admin/reject-verification/1")
+                        .with(jwtWithRole("hr@corp.com", "ROLE_EMPLOYER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectReason\":\"Invalid license\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/verifications/admin")
+                        .with(jwtWithRole("admin@portal.com", "ROLE_ADMIN")))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/verifications/admin/approve-verification/1")
+                        .with(jwtWithRole("admin@portal.com", "ROLE_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        mockMvc.perform(put("/verifications/admin/reject-verification/1")
+                        .with(jwtWithRole("admin@portal.com", "ROLE_ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rejectReason\":\"Invalid license\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+
+        mockMvc.perform(get("/skills")
+                        .with(jwtWithRole("cand@mail.com", "ROLE_CANDIDATE")))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/skills")
+                        .with(jwtWithRole("cand@mail.com", "ROLE_CANDIDATE"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Kubernetes\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/skills/18")
+                        .with(jwtWithRole("hr@corp.com", "ROLE_EMPLOYER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Docker\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/skills")
+                        .with(jwtWithRole("admin@portal.com", "ROLE_ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Kubernetes\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Kubernetes"));
+        mockMvc.perform(put("/skills/18")
+                        .with(jwtWithRole("admin@portal.com", "ROLE_ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Docker\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Docker"));
     }
 }
