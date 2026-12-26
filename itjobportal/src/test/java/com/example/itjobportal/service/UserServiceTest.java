@@ -14,12 +14,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -84,16 +86,80 @@ class UserServiceTest {
     }
 
     @Test
-    void activeUser_shouldActivateOnValidTokenAndReturnFalseOnMissingToken() {
-        User user = User.builder().id(1L).email("a@example.com").isActive(false).build();
+    void registerUser_shouldRejectAdminRoleAndIgnoreClientProtectedFields() {
+        UserDTO adminAttempt = UserDTO.builder()
+                .fullName("Hacker")
+                .email("hacker@example.com")
+                .password("secret123")
+                .role(EUserRole.ROLE_ADMIN)
+                .isActive(true)
+                .build();
+
+        ResponseStatusException adminEx = assertThrows(ResponseStatusException.class,
+                () -> userService.registerUser(adminAttempt));
+        assertEquals(HttpStatus.FORBIDDEN, adminEx.getStatusCode());
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(emailService);
+
+        UserDTO spoofedPayload = UserDTO.builder()
+                .id(999L)
+                .fullName("Normal User")
+                .email("normal@example.com")
+                .password("plainPass")
+                .role(null)
+                .isActive(true)
+                .points(5000)
+                .build();
+
+        when(userRepository.findByEmail("normal@example.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("plainPass")).thenReturn("hashedPass");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            assertNull(u.getId());
+            assertFalse(u.getIsActive());
+            assertEquals(0, u.getPoints());
+            assertEquals(EUserRole.ROLE_CANDIDATE, u.getRole());
+            u.setId(2L);
+            return u;
+        });
+
+        UserDTO saved = userService.registerUser(spoofedPayload);
+        assertEquals(2L, saved.getId());
+        assertFalse(saved.getIsActive());
+        assertEquals(0, saved.getPoints());
+        assertEquals(EUserRole.ROLE_CANDIDATE, saved.getRole());
+
+        when(userRepository.findByEmail("dup@example.com")).thenReturn(Optional.of(new User()));
+        ResponseStatusException dupEx = assertThrows(ResponseStatusException.class,
+                () -> userService.registerUser(UserDTO.builder()
+                        .fullName("Dup")
+                        .email("dup@example.com")
+                        .password("plainPass")
+                        .build()));
+        assertEquals(HttpStatus.CONFLICT, dupEx.getStatusCode());
+    }
+
+    @Test
+    void activeUser_shouldActivateOnValidTokenAndReturnFalseOnMissingOrBlankToken() {
+        User user = User.builder()
+                .id(1L)
+                .email("a@example.com")
+                .isActive(false)
+                .activationToken("valid-token")
+                .build();
         when(userRepository.findByActivationToken("valid-token")).thenReturn(Optional.of(user));
         when(userRepository.findByActivationToken("bad-token")).thenReturn(Optional.empty());
 
-        assertTrue(userService.activeUser("valid-token"));
+        assertTrue(userService.activeUser(" valid-token "));
         assertTrue(user.getIsActive());
+        assertNull(user.getActivationToken());
         verify(userRepository).save(user);
 
         assertFalse(userService.activeUser("bad-token"));
+        assertFalse(userService.activeUser("   "));
+        assertFalse(userService.activeUser(null));
+        verify(userRepository, never()).findByActivationToken(null);
+        verify(userRepository, never()).findByActivationToken("   ");
     }
 
     @Test

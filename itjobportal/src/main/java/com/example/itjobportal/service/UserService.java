@@ -4,11 +4,13 @@ import com.example.itjobportal.dto.AuthDTO;
 import com.example.itjobportal.dto.PageResponse;
 import com.example.itjobportal.dto.UserDTO;
 import com.example.itjobportal.entity.User;
+import com.example.itjobportal.enums.EUserRole;
 import com.example.itjobportal.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -17,6 +19,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 import java.util.UUID;
@@ -35,17 +38,23 @@ public class UserService {
     private String backendUrl;
 
     public User toEnity(UserDTO userDTO){
+        EUserRole assignedRole = resolveRegistrableRole(userDTO.getRole());
         return User.builder()
-                .id(userDTO.getId())
                 .fullName(userDTO.getFullName())
-                .email(userDTO.getEmail())
+                .email(userDTO.getEmail() != null ? userDTO.getEmail().trim() : null)
                 .password(passwordEncoder.encode(userDTO.getPassword()))
                 .profileImageUrl(userDTO.getProfileImageUrl())
-                .role(userDTO.getRole())
-                .createdAt(userDTO.getCreatedAt())
-                .updatedAt(userDTO.getUpdatedAt())
-                .isActive(userDTO.getIsActive())
+                .role(assignedRole)
+                .isActive(false)
+                .points(0)
                 .build();
+    }
+
+    private EUserRole resolveRegistrableRole(EUserRole requestedRole) {
+        if (requestedRole == EUserRole.ROLE_ADMIN) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot self-register as ADMIN");
+        }
+        return requestedRole != null ? requestedRole : EUserRole.ROLE_CANDIDATE;
     }
 
     public  UserDTO toDTO(User user){
@@ -70,7 +79,15 @@ public class UserService {
     }
 
     public UserDTO registerUser(UserDTO userDTO){
+        if (userDTO == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "User payload must not be null");
+        }
         User newUser = toEnity(userDTO);
+        if (newUser.getEmail() != null && userRepository.findByEmail(newUser.getEmail()).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already exists");
+        }
+        newUser.setIsActive(false);
+        newUser.setPoints(0);
         newUser.setActivationToken(UUID.randomUUID().toString());
         newUser = userRepository.save(newUser);
 
@@ -85,10 +102,15 @@ public class UserService {
         return toDTO(newUser);
     }
 
+    @Transactional
     public boolean activeUser(String activationToken){
-        return userRepository.findByActivationToken(activationToken)
+        if (activationToken == null || activationToken.isBlank()) {
+            return false;
+        }
+        return userRepository.findByActivationToken(activationToken.trim())
                 .map(user -> {
                     user.setIsActive(true);
+                    user.setActivationToken(null);
                     userRepository.save(user);
                     return true;
                 })
