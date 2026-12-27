@@ -260,6 +260,7 @@ public class ResumeService {
         return toDTO(resume);
     }
 
+    @Transactional
     public ResumeDTO updateResumeStatus(Long id, String statusName){
         User currentUser = userService.getCurrentUser();
         if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
@@ -268,15 +269,88 @@ public class ResumeService {
         Resume resume = getResumeEntityById(id);
         validateJobEmployerOwnership(resume.getJob(), currentUser, "You do not have permission to update this resume");
 
+        if (statusName == null || statusName.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Trạng thái ứng tuyển không được để trống");
+        }
+
         Estatus newStatus;
         try {
-            newStatus = Estatus.valueOf(statusName.toUpperCase());
+            newStatus = Estatus.valueOf(statusName.trim().toUpperCase());
         } catch (IllegalArgumentException e) {
-            throw new RuntimeException("Trạng thái ứng tuyển không hợp lệ: " + statusName);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Trạng thái ứng tuyển không hợp lệ: " + statusName);
         }
+
+        validateResumeStatusTransition(resume.getStatus(), newStatus);
+
         resume.setStatus(newStatus);
         Resume updatedResume = resumeRepository.save(resume);
+
+        if (newStatus == Estatus.REVIEWING) {
+            notificationService.notifyCandidateOnResumeReviewing(updatedResume);
+        } else if (newStatus == Estatus.SUCCESS || newStatus == Estatus.REJECTED) {
+            notificationService.notifyCandidateOnResumeDecision(updatedResume);
+            sendResumeDecisionEmailAsync(updatedResume);
+        }
+
         return toDTO(updatedResume);
+    }
+
+    private void validateResumeStatusTransition(Estatus currentStatus, Estatus newStatus) {
+        if (currentStatus == Estatus.SUCCESS || currentStatus == Estatus.REJECTED) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Hồ sơ đã chốt ở trạng thái " + currentStatus.name() + ", không thể thay đổi lại"
+            );
+        }
+        if (newStatus == Estatus.PENDING) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Không thể chuyển ngược hồ sơ về trạng thái PENDING"
+            );
+        }
+        if (newStatus != Estatus.REVIEWING && newStatus != Estatus.SUCCESS && newStatus != Estatus.REJECTED) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Trạng thái không được hỗ trợ cho hồ sơ (chỉ chấp nhận REVIEWING, SUCCESS, REJECTED)"
+            );
+        }
+        if (currentStatus == newStatus) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Hồ sơ đang ở trạng thái " + currentStatus.name()
+            );
+        }
+    }
+
+    private void sendResumeDecisionEmailAsync(Resume resume) {
+        String recipientEmail = (resume.getUser() != null && resume.getUser().getEmail() != null && !resume.getUser().getEmail().isBlank())
+                ? resume.getUser().getEmail()
+                : resume.getEmail();
+        if (recipientEmail == null || recipientEmail.isBlank()) {
+            return;
+        }
+        String candidateName = (resume.getUser() != null && resume.getUser().getFullName() != null)
+                ? resume.getUser().getFullName()
+                : "bạn";
+        String jobName = resume.getJob() != null ? resume.getJob().getName() : "vị trí đã ứng tuyển";
+        String companyName = (resume.getJob() != null && resume.getJob().getCompany() != null)
+                ? resume.getJob().getCompany().getCompanyName()
+                : "nhà tuyển dụng";
+
+        boolean accepted = resume.getStatus() == Estatus.SUCCESS;
+        String subject = accepted
+                ? "[IT Job Portal] Hồ sơ ứng tuyển tại " + companyName + " đã được chấp nhận"
+                : "[IT Job Portal] Kết quả hồ sơ ứng tuyển tại " + companyName;
+        String body = accepted
+                ? String.format(
+                        "Xin chào %s,\n\nChúc mừng! Hồ sơ ứng tuyển vị trí %s tại %s đã được chấp nhận.\nNhà tuyển dụng có thể sớm liên hệ với bạn qua email hoặc hệ thống.",
+                        candidateName, jobName, companyName
+                )
+                : String.format(
+                        "Xin chào %s,\n\nCảm ơn bạn đã ứng tuyển vị trí %s tại %s.\nRất tiếc hồ sơ chưa phù hợp ở đợt tuyển này. Chúc bạn sớm tìm được cơ hội phù hợp!",
+                        candidateName, jobName, companyName
+                );
+        emailService.sendEmailAsync(recipientEmail, subject, body);
     }
 
     @Transactional(readOnly = true)

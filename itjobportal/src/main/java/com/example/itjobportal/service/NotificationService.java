@@ -7,6 +7,7 @@ import com.example.itjobportal.entity.Job;
 import com.example.itjobportal.entity.Notification;
 import com.example.itjobportal.entity.Resume;
 import com.example.itjobportal.entity.User;
+import com.example.itjobportal.enums.Estatus;
 import com.example.itjobportal.enums.NotificationType;
 import com.example.itjobportal.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
@@ -145,6 +146,41 @@ public class NotificationService {
         createAndSendNotification(
                 candidate,
                 NotificationType.RESUME_REVIEWING,
+                title,
+                message,
+                resume.getId(),
+                "RESUME"
+        );
+    }
+
+    public void notifyCandidateOnResumeDecision(Resume resume) {
+        if (resume == null || resume.getUser() == null) {
+            log.warn("Skip resume decision notification because candidate data is incomplete");
+            return;
+        }
+        if (resume.getStatus() != Estatus.SUCCESS && resume.getStatus() != Estatus.REJECTED) {
+            log.warn("Skip resume decision notification for resume {} with non-decision status {}", resume.getId(), resume.getStatus());
+            return;
+        }
+
+        boolean accepted = resume.getStatus() == Estatus.SUCCESS;
+        User candidate = resume.getUser();
+        String jobName = resume.getJob() != null ? resume.getJob().getName() : "vị trí đã ứng tuyển";
+        String companyName = (resume.getJob() != null && resume.getJob().getCompany() != null)
+                ? resume.getJob().getCompany().getCompanyName()
+                : "nhà tuyển dụng";
+
+        NotificationType type = accepted ? NotificationType.RESUME_SUCCESS : NotificationType.RESUME_REJECTED;
+        String title = accepted
+                ? "Hồ sơ ứng tuyển được chấp nhận"
+                : "Kết quả hồ sơ ứng tuyển";
+        String message = accepted
+                ? String.format("Chúc mừng! Hồ sơ ứng tuyển vị trí %s tại %s đã được chấp nhận.", jobName, companyName)
+                : String.format("Cảm ơn bạn đã ứng tuyển vị trí %s tại %s. Rất tiếc hồ sơ chưa phù hợp ở đợt tuyển này.", jobName, companyName);
+
+        createAndSendNotification(
+                candidate,
+                type,
                 title,
                 message,
                 resume.getId(),

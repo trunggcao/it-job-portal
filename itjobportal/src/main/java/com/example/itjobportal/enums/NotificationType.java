@@ -3,6 +3,8 @@ package com.example.itjobportal.enums;
 public enum NotificationType {
     JOB_APPLICATION,
     RESUME_REVIEWING,
+    RESUME_SUCCESS,
+    RESUME_REJECTED,
     CANDIDATE_CONTACT,
     JOB_APPROVED,
     JOB_REJECTED,

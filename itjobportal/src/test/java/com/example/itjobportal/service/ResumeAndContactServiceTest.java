@@ -186,7 +186,46 @@ class ResumeAndContactServiceTest {
         when(resumeRepository.save(any(Resume.class))).thenAnswer(inv -> inv.getArgument(0));
         when(resumeRepository.findByJobId(eq(10L), any())).thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(resume)));
 
-        assertEquals("APPROVED", resumeService.updateResumeStatus(55L, "APPROVED").getStatus());
+        assertEquals("SUCCESS", resumeService.updateResumeStatus(55L, "SUCCESS").getStatus());
+        verify(notificationService).notifyCandidateOnResumeDecision(resume);
+        verify(emailService).sendEmailAsync(eq("cand@mail.com"), contains("chấp nhận"), contains("Java Dev"));
         assertEquals(1, resumeService.getAllByJobId(10L, 0, 10).getContent().size());
+    }
+
+    @Test
+    void updateResumeStatus_shouldEnforceFourStateMachineAndNotifyOnDecision() {
+        User ownerHr = User.builder().id(2L).email("hr@corp.com").role(EUserRole.ROLE_EMPLOYER).build();
+        User cand = User.builder().id(1L).fullName("Nguyen An").email("cand@mail.com").role(EUserRole.ROLE_CANDIDATE).build();
+        Company company = Company.builder().id(5L).companyName("FPT").employer(ownerHr).build();
+        Job job = Job.builder().id(10L).name("Java Intern").company(company).build();
+        Resume resume = Resume.builder()
+                .id(77L).email("cand@mail.com").url("https://cdn/cv.pdf")
+                .status(Estatus.PENDING).user(cand).job(job).build();
+
+        when(userService.getCurrentUser()).thenReturn(ownerHr);
+        when(resumeRepository.findById(77L)).thenReturn(Optional.of(resume));
+        when(resumeRepository.save(any(Resume.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(77L, "PENDING")).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(77L, "APPROVED")).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(77L, "INVALID")).getStatusCode());
+
+        assertEquals("REVIEWING", resumeService.updateResumeStatus(77L, "REVIEWING").getStatus());
+        verify(notificationService).notifyCandidateOnResumeReviewing(resume);
+
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(77L, "PENDING")).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(77L, "REVIEWING")).getStatusCode());
+
+        assertEquals("REJECTED", resumeService.updateResumeStatus(77L, "REJECTED").getStatus());
+        verify(notificationService).notifyCandidateOnResumeDecision(resume);
+        verify(emailService).sendEmailAsync(eq("cand@mail.com"), contains("FPT"), contains("chưa phù hợp"));
+
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(77L, "SUCCESS")).getStatusCode());
     }
 }
