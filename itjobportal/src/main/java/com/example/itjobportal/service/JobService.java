@@ -475,10 +475,19 @@ public class JobService {
         LocalDate today = LocalDate.now();
         jobRepository.backfillOpenStatus(today);
         jobRepository.backfillPendingStatus(today);
-        int updatedCount = jobRepository.expirePastEndDateJobs(today);
-        if (updatedCount > 0) {
-            log.info("Marked {} expired job(s) as EXPIRED (isActive=false)", updatedCount);
+        List<Job> jobsToExpire = jobRepository.findJobsToExpire(today);
+        if (jobsToExpire.isEmpty()) {
+            return;
         }
+        for (Job job : jobsToExpire) {
+            job.setActive(false);
+            job.setStatus(EJobStatus.EXPIRED);
+        }
+        jobRepository.saveAll(jobsToExpire);
+        for (Job job : jobsToExpire) {
+            notificationService.notifyEmployerOnJobExpired(job);
+        }
+        log.info("Marked {} expired job(s) as EXPIRED (isActive=false) and notified employers", jobsToExpire.size());
     }
 
     @Transactional

@@ -137,6 +137,10 @@ class CoreRepositoriesIntegrationTest {
         assertEquals(1, counts.size());
         assertEquals(1L, ((Number) counts.get(0)[1]).longValue());
 
+        List<Job> jobsToExpire = jobRepository.findJobsToExpire(today);
+        assertEquals(1, jobsToExpire.size());
+        assertEquals(pastJob.getId(), jobsToExpire.get(0).getId());
+
         int expiredCount = jobRepository.expirePastEndDateJobs(today);
         assertEquals(1, expiredCount);
         Job updatedPast = jobRepository.findById(pastJob.getId()).orElseThrow();

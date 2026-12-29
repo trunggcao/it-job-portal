@@ -88,6 +88,13 @@ public interface JobRepository extends JpaRepository<Job, Long> {
             "WHERE j.status IS NULL AND j.isActive = false AND (j.endDate IS NULL OR j.endDate >= :today)")
     int backfillPendingStatus(@Param("today") LocalDate today);
 
+    @Query("SELECT j FROM Job j " +
+            "LEFT JOIN FETCH j.company c " +
+            "LEFT JOIN FETCH c.employer e " +
+            "WHERE j.endDate < :today " +
+            "AND (j.status IS NULL OR j.status IN (com.example.itjobportal.enums.EJobStatus.OPEN, com.example.itjobportal.enums.EJobStatus.PENDING) OR j.isActive = true)")
+    List<Job> findJobsToExpire(@Param("today") LocalDate today);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE Job j SET j.isActive = false, j.status = com.example.itjobportal.enums.EJobStatus.EXPIRED " +
             "WHERE j.endDate < :today " +

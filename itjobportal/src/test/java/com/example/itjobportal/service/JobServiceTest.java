@@ -370,13 +370,32 @@ class JobServiceTest {
     }
 
     @Test
-    void deactivateExpiredJobs_shouldInvokeBackfillAndExpireQueries() {
-        when(jobRepository.expirePastEndDateJobs(any(LocalDate.class))).thenReturn(3);
+    void deactivateExpiredJobs_shouldExpireJobsAndNotifyEmployersOnce() {
+        User hr = employer(10L, 100);
+        Company comp = company(1L, hr);
+        Job pastJob = Job.builder()
+                .id(91L)
+                .name("Java Backend")
+                .status(EJobStatus.OPEN)
+                .isActive(true)
+                .endDate(LocalDate.now().minusDays(1))
+                .company(comp)
+                .build();
+        when(jobRepository.findJobsToExpire(any(LocalDate.class)))
+                .thenReturn(List.of(pastJob))
+                .thenReturn(List.of());
 
         jobService.deactivateExpiredJobs();
 
         verify(jobRepository).backfillOpenStatus(any(LocalDate.class));
         verify(jobRepository).backfillPendingStatus(any(LocalDate.class));
-        verify(jobRepository).expirePastEndDateJobs(any(LocalDate.class));
+        assertEquals(EJobStatus.EXPIRED, pastJob.getStatus());
+        assertFalse(pastJob.isActive());
+        verify(jobRepository).saveAll(List.of(pastJob));
+        verify(notificationService, times(1)).notifyEmployerOnJobExpired(pastJob);
+
+        // Next scheduled run finds nothing and sends no duplicate notifications
+        jobService.deactivateExpiredJobs();
+        verify(notificationService, times(1)).notifyEmployerOnJobExpired(any());
     }
 }

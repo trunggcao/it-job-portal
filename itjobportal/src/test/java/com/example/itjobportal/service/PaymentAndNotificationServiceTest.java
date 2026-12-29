@@ -189,10 +189,11 @@ class PaymentAndNotificationServiceTest {
         notificationService.notifyCandidateOnContact(contact);
         notificationService.notifyEmployerOnJobModeration(job, true, null);
         notificationService.notifyEmployerOnJobModeration(job, false, "Duplicate");
+        notificationService.notifyEmployerOnJobExpired(job);
         notificationService.notifyEmployerOnVerificationResult(verification, true);
         notificationService.notifyEmployerOnVerificationResult(verification, false);
 
-        verify(messagingTemplate, times(10))
+        verify(messagingTemplate, times(11))
                 .convertAndSendToUser(anyString(), eq(NotificationService.USER_NOTIFICATION_DESTINATION), any(NotificationDTO.class));
 
         when(userService.getCurrentUser()).thenReturn(candidate);

@@ -274,6 +274,30 @@ public class NotificationService {
         );
     }
 
+    public void notifyEmployerOnJobExpired(Job job) {
+        if (job == null || job.getCompany() == null) {
+            log.warn("Skip job expired notification because job/company data is incomplete");
+            return;
+        }
+        User employer = job.getCompany().getEmployer();
+        String companyName = job.getCompany().getCompanyName();
+        String title = "Tin tuyển dụng đã hết hạn";
+        String message = String.format(
+                "Tin tuyển dụng \"%s\" của %s đã hết hạn vào ngày %s và ngừng hiển thị công khai. Bạn có thể gia hạn tin nếu vẫn cần tuyển.",
+                job.getName(),
+                companyName,
+                job.getEndDate() != null ? job.getEndDate() : ""
+        );
+        createAndSendNotification(
+                employer,
+                NotificationType.JOB_EXPIRED,
+                title,
+                message,
+                job.getId(),
+                "JOB"
+        );
+    }
+
     public void notifyEmployerOnVerificationResult(CompanyVerification verification, boolean approved) {
         if (verification == null || verification.getCompany() == null) {
             log.warn("Skip verification notification because company data is incomplete");
