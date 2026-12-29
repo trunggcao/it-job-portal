@@ -185,13 +185,14 @@ class PaymentAndNotificationServiceTest {
         notificationService.notifyCandidateOnResumeDecision(resume);
         resume.setStatus(Estatus.REJECTED);
         notificationService.notifyCandidateOnResumeDecision(resume);
+        notificationService.notifyEmployerOnResumeWithdrawn(resume);
         notificationService.notifyCandidateOnContact(contact);
         notificationService.notifyEmployerOnJobModeration(job, true, null);
         notificationService.notifyEmployerOnJobModeration(job, false, "Duplicate");
         notificationService.notifyEmployerOnVerificationResult(verification, true);
         notificationService.notifyEmployerOnVerificationResult(verification, false);
 
-        verify(messagingTemplate, times(9))
+        verify(messagingTemplate, times(10))
                 .convertAndSendToUser(anyString(), eq(NotificationService.USER_NOTIFICATION_DESTINATION), any(NotificationDTO.class));
 
         when(userService.getCurrentUser()).thenReturn(candidate);

@@ -5,5 +5,6 @@ public enum Estatus {
     REVIEWING,
     APPROVED,
     REJECTED,
-    SUCCESS
+    SUCCESS,
+    WITHDRAWN
 }

@@ -120,6 +120,13 @@ class CoreRepositoriesIntegrationTest {
                 .user(candidate)
                 .job(openJob)
                 .build());
+        resumeRepository.save(Resume.builder()
+                .email("cand.repo@mail.com")
+                .url("https://cdn/cv-withdrawn.pdf")
+                .status(Estatus.WITHDRAWN)
+                .user(candidate)
+                .job(openJob)
+                .build());
 
         Page<Job> searchPage = jobRepository.searchJobs(
                 "java", "minh", EJobLevel.FRESHER, ETypeJob.FULL_TIME, today, PageRequest.of(0, 10));

@@ -42,6 +42,11 @@ public class CandidateResumeController {
         return ResponseEntity.status(HttpStatus.OK).body(resume);
     }
 
+    @PutMapping("/{id}/withdraw")
+    public ResponseEntity<ResumeDTO> withdrawResume(@PathVariable Long id) {
+        return ResponseEntity.ok(resumeService.withdrawResume(id));
+    }
+
     @GetMapping("/my-apply")
     public ResponseEntity<PageResponse<ResumeDTO>> findByCurrentUserId(
             @RequestParam(defaultValue = "0") int page,

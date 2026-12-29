@@ -228,4 +228,58 @@ class ResumeAndContactServiceTest {
         assertEquals(HttpStatus.BAD_REQUEST,
                 assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(77L, "SUCCESS")).getStatusCode());
     }
+
+    @Test
+    void withdrawResume_shouldAllowOnlyPendingOwnerAndBlockEmployerDownloadOrStatusChangeAfterWithdrawn() {
+        User ownerHr = User.builder().id(2L).email("hr@corp.com").role(EUserRole.ROLE_EMPLOYER).build();
+        User ownerCand = User.builder().id(1L).fullName("Nguyen An").email("cand@mail.com").role(EUserRole.ROLE_CANDIDATE).build();
+        User otherCand = User.builder().id(8L).email("other@mail.com").role(EUserRole.ROLE_CANDIDATE).build();
+        Company company = Company.builder().id(5L).companyName("FPT").employer(ownerHr).build();
+        Job job = Job.builder().id(10L).name("Java Intern").company(company).build();
+        Resume pendingResume = Resume.builder()
+                .id(88L).email("cand@mail.com").url("https://cdn/cv.pdf")
+                .status(Estatus.PENDING).user(ownerCand).job(job).build();
+
+        when(resumeRepository.findById(88L)).thenReturn(Optional.of(pendingResume));
+        when(resumeRepository.save(any(Resume.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Non-candidate -> 403
+        when(userService.getCurrentUser()).thenReturn(ownerHr);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> resumeService.withdrawResume(88L)).getStatusCode());
+
+        // Other candidate -> 403
+        when(userService.getCurrentUser()).thenReturn(otherCand);
+        assertEquals(HttpStatus.FORBIDDEN,
+                assertThrows(ResponseStatusException.class, () -> resumeService.withdrawResume(88L)).getStatusCode());
+
+        // Owner candidate withdraws PENDING -> WITHDRAWN + notifies employer
+        when(userService.getCurrentUser()).thenReturn(ownerCand);
+        ResumeDTO withdrawnDto = resumeService.withdrawResume(88L);
+        assertEquals("WITHDRAWN", withdrawnDto.getStatus());
+        verify(notificationService).notifyEmployerOnResumeWithdrawn(pendingResume);
+
+        // Repeat withdraw -> 400
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.withdrawResume(88L)).getStatusCode());
+
+        // Employer cannot download CV or change status once WITHDRAWN -> 400
+        when(userService.getCurrentUser()).thenReturn(ownerHr);
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.downloadCvAndMarkReviewing(88L)).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.updateResumeStatus(88L, "SUCCESS")).getStatusCode());
+
+        // REVIEWING / SUCCESS / REJECTED cannot be withdrawn -> 400
+        when(userService.getCurrentUser()).thenReturn(ownerCand);
+        pendingResume.setStatus(Estatus.REVIEWING);
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.withdrawResume(88L)).getStatusCode());
+        pendingResume.setStatus(Estatus.SUCCESS);
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.withdrawResume(88L)).getStatusCode());
+        pendingResume.setStatus(Estatus.REJECTED);
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> resumeService.withdrawResume(88L)).getStatusCode());
+    }
 }

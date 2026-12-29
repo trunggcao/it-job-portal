@@ -6,6 +6,7 @@ import com.example.itjobportal.dto.CompanyDTO;
 import com.example.itjobportal.dto.CompanyVerificationDTO;
 import com.example.itjobportal.dto.JobDTO;
 import com.example.itjobportal.dto.PageResponse;
+import com.example.itjobportal.dto.ResumeDTO;
 import com.example.itjobportal.dto.SkillDTO;
 import com.example.itjobportal.dto.UserDTO;
 import com.example.itjobportal.entity.Blog;
@@ -52,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         AdminBlogController.class,
         AdminController.class,
         CandidateProfileController.class,
+        CandidateResumeController.class,
         CompanyVerificationController.class,
         SkillController.class
 })
@@ -369,5 +371,19 @@ class CoreApiMockMvcTest {
                         .content("{\"name\":\"Docker\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Docker"));
+    }
+
+    @Test
+    void withdrawResumeEndpoint_shouldRequireAuthAndDelegateToService() throws Exception {
+        when(resumeService.withdrawResume(55L))
+                .thenReturn(ResumeDTO.builder().id(55L).status("WITHDRAWN").build());
+
+        mockMvc.perform(put("/candidate/resumes/55/withdraw"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(put("/candidate/resumes/55/withdraw")
+                        .with(jwtWithRole("cand@mail.com", "ROLE_CANDIDATE")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WITHDRAWN"));
     }
 }

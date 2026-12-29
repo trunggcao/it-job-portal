@@ -26,6 +26,7 @@ public class Resume {
     private String email;
     private String url;
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false, columnDefinition = "VARCHAR(32)")
     private Estatus status;
     @Column(updatable = false)
     @CreationTimestamp

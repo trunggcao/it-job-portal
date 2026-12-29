@@ -188,6 +188,27 @@ public class NotificationService {
         );
     }
 
+    public void notifyEmployerOnResumeWithdrawn(Resume resume) {
+        if (resume == null || resume.getJob() == null || resume.getJob().getCompany() == null) {
+            log.warn("Skip resume withdrawn notification because job/company data is incomplete");
+            return;
+        }
+        User employer = resume.getJob().getCompany().getEmployer();
+        String candidateName = (resume.getUser() != null && resume.getUser().getFullName() != null)
+                ? resume.getUser().getFullName()
+                : resume.getEmail();
+        String jobName = resume.getJob().getName();
+
+        createAndSendNotification(
+                employer,
+                NotificationType.RESUME_WITHDRAWN,
+                "Ứng viên đã rút hồ sơ",
+                String.format("Ứng viên %s đã rút hồ sơ ứng tuyển khỏi vị trí %s.", candidateName, jobName),
+                resume.getId(),
+                "RESUME"
+        );
+    }
+
     public void notifyCandidateOnContact(CandidateContact contact) {
         if (contact == null || contact.getCandidate() == null || contact.getCompany() == null) {
             log.warn("Skip candidate contact notification because contact data is incomplete");

@@ -15,7 +15,7 @@ public interface ResumeRepository extends JpaRepository<Resume, Long> {
     Page<Resume> findByUserId(Long id, Pageable pageable);
 
     @Query("SELECT r.job.id, COUNT(r) FROM Resume r " +
-            "WHERE r.job.id IN :jobIds " +
+            "WHERE r.job.id IN :jobIds AND r.status <> com.example.itjobportal.enums.Estatus.WITHDRAWN " +
             "GROUP BY r.job.id")
     List<Object[]> countResumesByJobIds(@Param("jobIds") Collection<Long> jobIds);
 }

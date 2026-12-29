@@ -161,6 +161,10 @@ public class ResumeService {
         Resume resume = getResumeEntityById(resumeId);
         validateJobEmployerOwnership(resume.getJob(), currentUser, "You do not have permission to download this CV");
 
+        if (resume.getStatus() == Estatus.WITHDRAWN) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ứng viên đã rút hồ sơ này");
+        }
+
         if (resume.getUrl() == null || resume.getUrl().isBlank()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "CV file URL is not available");
         }
@@ -261,6 +265,35 @@ public class ResumeService {
     }
 
     @Transactional
+    public ResumeDTO withdrawResume(Long id) {
+        User currentUser = userService.getCurrentUser();
+        if (currentUser.getRole() != EUserRole.ROLE_CANDIDATE) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ ứng viên mới có thể rút hồ sơ");
+        }
+
+        Resume resume = getResumeEntityById(id);
+        if (resume.getUser() == null || !resume.getUser().getId().equals(currentUser.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền rút hồ sơ này");
+        }
+
+        Estatus currentStatus = resume.getStatus();
+        if (currentStatus == Estatus.WITHDRAWN) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hồ sơ này đã được rút trước đó");
+        }
+        if (currentStatus == Estatus.REVIEWING) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nhà tuyển dụng đang xem xét hồ sơ này, không thể rút");
+        }
+        if (currentStatus != Estatus.PENDING) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hồ sơ đã có kết quả, không thể rút");
+        }
+
+        resume.setStatus(Estatus.WITHDRAWN);
+        Resume saved = resumeRepository.save(resume);
+        notificationService.notifyEmployerOnResumeWithdrawn(saved);
+        return toDTO(saved);
+    }
+
+    @Transactional
     public ResumeDTO updateResumeStatus(Long id, String statusName){
         User currentUser = userService.getCurrentUser();
         if (currentUser.getRole() != EUserRole.ROLE_EMPLOYER) {
@@ -296,6 +329,12 @@ public class ResumeService {
     }
 
     private void validateResumeStatusTransition(Estatus currentStatus, Estatus newStatus) {
+        if (currentStatus == Estatus.WITHDRAWN) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Ứng viên đã rút hồ sơ này, không thể thay đổi trạng thái"
+            );
+        }
         if (currentStatus == Estatus.SUCCESS || currentStatus == Estatus.REJECTED) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
