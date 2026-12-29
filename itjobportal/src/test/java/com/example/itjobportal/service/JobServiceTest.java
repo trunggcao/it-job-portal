@@ -149,6 +149,25 @@ class JobServiceTest {
     }
 
     @Test
+    void createJob_shouldRejectUnverifiedCompanyWithoutDeductingPoints() {
+        User hr = employer(10L, 500);
+        Company unverifiedCompany = Company.builder()
+                .id(1L)
+                .companyName("Unverified Corp")
+                .employer(hr)
+                .active(false)
+                .build();
+        when(userService.getCurrentUser()).thenReturn(hr);
+        when(companyRepository.findByEmployerId(10L)).thenReturn(Optional.of(unverifiedCompany));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> jobService.createJob(validJobDTO(LocalDate.now(), LocalDate.now().plusDays(10))));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        verify(userRepository, never()).deductPointsIfEnough(anyLong(), anyInt());
+        verify(jobRepository, never()).save(any());
+    }
+
+    @Test
     void createJob_shouldThrowInsufficientPointsWhenBalanceTooLow() {
         User hr = employer(10L, 199);
         Company comp = company(1L, hr);

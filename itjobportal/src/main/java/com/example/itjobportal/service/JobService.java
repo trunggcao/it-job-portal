@@ -130,15 +130,18 @@ public class JobService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only employer can create job");
         }
 
-        companyRepository.findByEmployerId(currentUser.getId())
+        Company company = companyRepository.findByEmployerId(currentUser.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company is not found"));
+        if (!company.isActive()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Công ty của bạn chưa được xác thực. Vui lòng hoàn tất xác thực doanh nghiệp trước khi đăng tin tuyển dụng."
+            );
+        }
 
         int months = calculateBillingMonths(jobDTO.getStartDate(), jobDTO.getEndDate());
         int requiredPoints = months * POINTS_PER_MONTH;
         int remainingPoints = deductEmployerPoints(currentUser, requiredPoints, months);
-
-        Company company = companyRepository.findByEmployerId(currentUser.getId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Company is not found"));
 
         List<Skill> skills = resolveSkillsFromDTO(jobDTO);
         List<String> otherSkills = normalizeOtherSkills(jobDTO.getOtherSkills(), skills);
