@@ -55,11 +55,13 @@ class CoreRepositoriesIntegrationTest {
 
         int firstDeduction = userRepository.deductPointsIfEnough(employer.getId(), 200);
         int secondDeduction = userRepository.deductPointsIfEnough(employer.getId(), 15);
+        int refundedRows = userRepository.addPoints(employer.getId(), 200);
 
         User reloaded = userRepository.findById(employer.getId()).orElseThrow();
         assertEquals(1, firstDeduction);
         assertEquals(0, secondDeduction);
-        assertEquals(0, reloaded.getPoints());
+        assertEquals(1, refundedRows);
+        assertEquals(200, reloaded.getPoints());
     }
 
     @Test

@@ -188,7 +188,7 @@ class PaymentAndNotificationServiceTest {
         notificationService.notifyEmployerOnResumeWithdrawn(resume);
         notificationService.notifyCandidateOnContact(contact);
         notificationService.notifyEmployerOnJobModeration(job, true, null);
-        notificationService.notifyEmployerOnJobModeration(job, false, "Duplicate");
+        notificationService.notifyEmployerOnJobModeration(job, false, "Duplicate", 200);
         notificationService.notifyEmployerOnJobExpired(job);
         notificationService.notifyEmployerOnVerificationResult(verification, true);
         notificationService.notifyEmployerOnVerificationResult(verification, false);

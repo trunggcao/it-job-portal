@@ -38,6 +38,8 @@ public class Job {
     private LocalDate startDate;
     private LocalDate endDate;
     private boolean isActive;
+    private Integer pointsCharged;
+    private Boolean pointsRefunded;
 
     @Enumerated(EnumType.STRING)
     @Column(columnDefinition = "VARCHAR(32)")

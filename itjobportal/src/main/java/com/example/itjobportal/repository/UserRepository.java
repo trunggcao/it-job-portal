@@ -23,4 +23,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("UPDATE User u SET u.points = COALESCE(u.points, 0) - :cost " +
             "WHERE u.id = :employerId AND COALESCE(u.points, 0) >= :cost")
     int deductPointsIfEnough(@Param("employerId") Long employerId, @Param("cost") int cost);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE User u SET u.points = COALESCE(u.points, 0) + :amount " +
+            "WHERE u.id = :employerId AND :amount > 0")
+    int addPoints(@Param("employerId") Long employerId, @Param("amount") int amount);
 }

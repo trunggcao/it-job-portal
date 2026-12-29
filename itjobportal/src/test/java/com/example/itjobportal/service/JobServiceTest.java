@@ -251,11 +251,41 @@ class JobServiceTest {
 
         assertEquals("REJECTED", result.getStatus());
         assertFalse(result.isActive());
-        verify(notificationService).notifyEmployerOnJobModeration(pendingJob, false, "Missing salary");
+        verify(notificationService).notifyEmployerOnJobModeration(pendingJob, false, "Missing salary", 0);
+        verify(userRepository, never()).addPoints(anyLong(), anyInt());
+
+        // Pending job with pointsCharged -> refunds once and blocks repeat reject
+        User hr = employer(10L, 100);
+        Company comp = company(1L, hr);
+        Job paidPending = Job.builder()
+                .id(52L)
+                .name("Paid Pending")
+                .level(EJobLevel.JUNIOR)
+                .typeJob(ETypeJob.FULL_TIME)
+                .status(EJobStatus.PENDING)
+                .isActive(false)
+                .pointsCharged(200)
+                .pointsRefunded(false)
+                .company(comp)
+                .build();
+        when(jobRepository.findById(52L)).thenReturn(Optional.of(paidPending));
+        when(resumeRepository.countResumesByJobIds(List.of(52L))).thenReturn(List.of());
+
+        JobDTO rejectedPaid = jobService.rejectJob(52L, "Sai mô tả");
+        assertEquals("REJECTED", rejectedPaid.getStatus());
+        assertEquals(300, rejectedPaid.getRemainingPoints());
+        assertTrue(Boolean.TRUE.equals(paidPending.getPointsRefunded()));
+        verify(userRepository, times(1)).addPoints(10L, 200);
+        verify(notificationService).notifyEmployerOnJobModeration(paidPending, false, "Sai mô tả", 200);
+
+        // Already REJECTED cannot be rejected again (no double refund)
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> jobService.rejectJob(52L, "Again")).getStatusCode());
+        verify(userRepository, times(1)).addPoints(10L, 200);
     }
 
     @Test
-    void closeJob_shouldCloseOwnedOpenJobAndRejectUnauthorizedOrInvalidStates() {
+    void closeJob_shouldRefundPendingJobOnlyAndBlockOpenOrClosedRefund() {
         User owner = employer(10L, 100);
         User otherEmployer = employer(20L, 100);
         Company comp = company(1L, owner);
@@ -267,6 +297,8 @@ class JobServiceTest {
                 .typeJob(ETypeJob.REMOTE)
                 .status(EJobStatus.OPEN)
                 .isActive(true)
+                .pointsCharged(200)
+                .pointsRefunded(false)
                 .endDate(LocalDate.now().plusDays(10))
                 .company(comp)
                 .build();
@@ -280,6 +312,28 @@ class JobServiceTest {
         assertEquals("CLOSED", closed.getStatus());
         assertFalse(closed.isActive());
         assertEquals(4L, closed.getApplicationCount());
+        verify(userRepository, never()).addPoints(anyLong(), anyInt());
+
+        Job pendingPaidJob = Job.builder()
+                .id(61L)
+                .name("Pending Paid")
+                .level(EJobLevel.FRESHER)
+                .typeJob(ETypeJob.FULL_TIME)
+                .status(EJobStatus.PENDING)
+                .isActive(false)
+                .pointsCharged(400)
+                .pointsRefunded(false)
+                .endDate(LocalDate.now().plusDays(40))
+                .company(comp)
+                .build();
+        when(jobRepository.findById(61L)).thenReturn(Optional.of(pendingPaidJob));
+        when(resumeRepository.countResumesByJobIds(List.of(61L))).thenReturn(List.of());
+
+        JobDTO closedPending = jobService.closeJob(61L);
+        assertEquals("CLOSED", closedPending.getStatus());
+        assertEquals(500, closedPending.getRemainingPoints());
+        assertTrue(Boolean.TRUE.equals(pendingPaidJob.getPointsRefunded()));
+        verify(userRepository, times(1)).addPoints(10L, 400);
 
         when(userService.getCurrentUser()).thenReturn(otherEmployer);
         ResponseStatusException forbidden = assertThrows(ResponseStatusException.class, () -> jobService.closeJob(60L));
@@ -345,6 +399,59 @@ class JobServiceTest {
         when(userService.getCurrentUser()).thenReturn(owner);
         jobService.deleteJob(70L);
         verify(jobRepository).delete(existing);
+    }
+
+    @Test
+    void updateJob_shouldBlockClosedAndPastEndDateAndRechargeRefundedRejectedJob() {
+        User owner = employer(10L, 400);
+        Company comp = company(1L, owner);
+        Skill javaSkill = Skill.builder().id(1L).name("Java").build();
+
+        Job closedJob = Job.builder()
+                .id(71L)
+                .status(EJobStatus.CLOSED)
+                .company(comp)
+                .build();
+        when(userService.getCurrentUser()).thenReturn(owner);
+        when(jobRepository.findById(71L)).thenReturn(Optional.of(closedJob));
+
+        JobDTO futureDto = validJobDTO(LocalDate.now(), LocalDate.now().plusDays(15));
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> jobService.updateJob(71L, futureDto)).getStatusCode());
+
+        Job refundedRejected = Job.builder()
+                .id(72L)
+                .name("Rejected Job")
+                .location("HCM")
+                .level(EJobLevel.FRESHER)
+                .typeJob(ETypeJob.FULL_TIME)
+                .status(EJobStatus.REJECTED)
+                .isActive(false)
+                .pointsCharged(200)
+                .pointsRefunded(true)
+                .startDate(LocalDate.now().minusDays(5))
+                .endDate(LocalDate.now().plusDays(10))
+                .company(comp)
+                .skills(List.of(javaSkill))
+                .build();
+        when(jobRepository.findById(72L)).thenReturn(Optional.of(refundedRejected));
+
+        JobDTO pastEndDto = validJobDTO(LocalDate.now().minusDays(10), LocalDate.now().minusDays(1));
+        assertEquals(HttpStatus.BAD_REQUEST,
+                assertThrows(ResponseStatusException.class, () -> jobService.updateJob(72L, pastEndDto)).getStatusCode());
+        verify(userRepository, never()).deductPointsIfEnough(anyLong(), anyInt());
+
+        when(userRepository.deductPointsIfEnough(10L, 200)).thenReturn(1);
+        when(skilllRepository.findAllById(List.of(1L))).thenReturn(List.of(javaSkill));
+        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(resumeRepository.countResumesByJobIds(List.of(72L))).thenReturn(List.of());
+
+        JobDTO resubmitted = jobService.updateJob(72L, futureDto);
+        assertEquals(200, resubmitted.getPointsCharged());
+        assertEquals(200, resubmitted.getRemainingPoints());
+        assertEquals("PENDING", resubmitted.getStatus());
+        assertFalse(Boolean.TRUE.equals(refundedRejected.getPointsRefunded()));
+        assertEquals(200, refundedRejected.getPointsCharged());
     }
 
     @Test

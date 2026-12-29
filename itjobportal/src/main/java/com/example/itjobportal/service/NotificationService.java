@@ -234,6 +234,10 @@ public class NotificationService {
     }
 
     public void notifyEmployerOnJobModeration(Job job, boolean approved, String rejectReason) {
+        notifyEmployerOnJobModeration(job, approved, rejectReason, 0);
+    }
+
+    public void notifyEmployerOnJobModeration(Job job, boolean approved, String rejectReason, int refundedPoints) {
         if (job == null || job.getCompany() == null) {
             log.warn("Skip job moderation notification because job/company data is incomplete");
             return;
@@ -262,6 +266,9 @@ public class NotificationService {
                     "Tin tuyển dụng \"%s\" của %s đã bị từ chối duyệt.",
                     job.getName(), companyName
             );
+        }
+        if (!approved && refundedPoints > 0) {
+            message += String.format(" Hệ thống đã hoàn lại %d điểm về tài khoản của bạn.", refundedPoints);
         }
 
         createAndSendNotification(

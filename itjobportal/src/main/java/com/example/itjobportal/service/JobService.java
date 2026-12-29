@@ -150,6 +150,8 @@ public class JobService {
         // New jobs always start as PENDING (isActive = false) until approved by Admin.
         job.setActive(false);
         job.setStatus(EJobStatus.PENDING);
+        job.setPointsCharged(requiredPoints);
+        job.setPointsRefunded(false);
         Job savedJob = jobRepository.save(job);
 
         JobDTO response = toDTO(savedJob);
@@ -177,12 +179,25 @@ public class JobService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot transfer this job to another company");
         }
 
+        EJobStatus currentStatus = resolveJobStatus(existingJob);
+        if (currentStatus == EJobStatus.CLOSED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Không thể chỉnh sửa tin tuyển dụng đã đóng");
+        }
+
         int newMonths = calculateBillingMonths(jobDTO.getStartDate(), jobDTO.getEndDate());
         int oldMonths = (existingJob.getStartDate() != null && existingJob.getEndDate() != null)
                 ? calculateBillingMonths(existingJob.getStartDate(), existingJob.getEndDate())
                 : newMonths;
-        int extraMonths = Math.max(0, newMonths - oldMonths);
+        boolean wasRefunded = Boolean.TRUE.equals(existingJob.getPointsRefunded());
+        int extraMonths = wasRefunded ? newMonths : Math.max(0, newMonths - oldMonths);
         int extraPoints = extraMonths * POINTS_PER_MONTH;
+
+        if (extraPoints > 0 && jobDTO.getEndDate().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Ngày kết thúc phải từ hôm nay trở đi để gửi duyệt lại hoặc gia hạn tin"
+            );
+        }
 
         Integer remainingPoints = employer.getPoints();
         if (extraPoints > 0) {
@@ -190,6 +205,9 @@ public class JobService {
             existingJob = jobRepository.findById(id)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
             owningCompany = existingJob.getCompany();
+            int currentCharged = existingJob.getPointsCharged() != null ? existingJob.getPointsCharged() : 0;
+            existingJob.setPointsCharged(wasRefunded ? extraPoints : currentCharged + extraPoints);
+            existingJob.setPointsRefunded(false);
         }
 
         List<Skill> skills = resolveSkillsFromDTO(jobDTO);
@@ -411,15 +429,38 @@ public class JobService {
         job.getOtherSkills().clear();
     }
 
+    private boolean isRefundEligible(Job job, User employer) {
+        return employer != null
+                && !Boolean.TRUE.equals(job.getPointsRefunded())
+                && job.getPointsCharged() != null
+                && job.getPointsCharged() > 0;
+    }
+
     @Transactional
     public JobDTO rejectJob(Long id, String rejectReason) {
         Job job = jobRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job is not found"));
+        EJobStatus previousStatus = resolveJobStatus(job);
+        if (previousStatus != EJobStatus.PENDING) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only pending jobs can be rejected");
+        }
+        User employer = job.getCompany() != null ? job.getCompany().getEmployer() : null;
+        int refundedPoints = 0;
+        if (isRefundEligible(job, employer)) {
+            refundedPoints = job.getPointsCharged();
+            job.setPointsRefunded(true);
+        }
         job.setStatus(EJobStatus.REJECTED);
         job.setActive(false);
         Job savedJob = jobRepository.save(job);
-        notificationService.notifyEmployerOnJobModeration(savedJob, false, rejectReason);
-        return toDTO(savedJob, fetchApplicationCount(savedJob));
+        JobDTO response = toDTO(savedJob, fetchApplicationCount(savedJob));
+        notificationService.notifyEmployerOnJobModeration(savedJob, false, rejectReason, refundedPoints);
+        if (refundedPoints > 0 && employer != null) {
+            userRepository.addPoints(employer.getId(), refundedPoints);
+            int basePoints = employer.getPoints() != null ? employer.getPoints() : 0;
+            response.setRemainingPoints(basePoints + refundedPoints);
+        }
+        return response;
     }
 
     /**
@@ -452,10 +493,22 @@ public class JobService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Job is already closed");
         }
 
+        int refundedPoints = 0;
+        if (currentStatus == EJobStatus.PENDING && isRefundEligible(job, owner)) {
+            refundedPoints = job.getPointsCharged();
+            job.setPointsRefunded(true);
+        }
+
         job.setStatus(EJobStatus.CLOSED);
         job.setActive(false);
         Job savedJob = jobRepository.save(job);
-        return toDTO(savedJob, fetchApplicationCount(savedJob));
+        JobDTO response = toDTO(savedJob, fetchApplicationCount(savedJob));
+        if (refundedPoints > 0) {
+            userRepository.addPoints(owner.getId(), refundedPoints);
+            int basePoints = owner.getPoints() != null ? owner.getPoints() : 0;
+            response.setRemainingPoints(basePoints + refundedPoints);
+        }
+        return response;
     }
 
     @Transactional(readOnly = true)
